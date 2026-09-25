@@ -32,7 +32,7 @@ export function validateConfig(config: RunConfig): { errors: string[]; warnings:
       errors.push('The first consensus layer must use ConsensusPolicy.')
     }
   })
-  warnings.push('Phase 0 uses a browser simulator. The Python Decision Engine is not running.')
+  warnings.push('The browser uses a simulator. Exported cases can be checked with the Python Decision Engine in a local compatibility harness; this UI does not call it yet.')
   warnings.push('Abstention and human review are run statuses; the current DSL does not encode them.')
   warnings.push('The current engine can decide early on partial ballots. Real execution remains disabled pending an integration check.')
   return { errors, warnings }
