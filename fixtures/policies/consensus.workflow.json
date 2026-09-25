@@ -1,0 +1,35 @@
+{
+  "schemaVersion": "0.1.0",
+  "templateId": "consensus",
+  "candidateId": "candidate_001",
+  "scopeId": "deliberation_demo",
+  "layers": [
+    {
+      "id": "layer_1",
+      "policyId": "policy_l1",
+      "label": "Layer 1",
+      "role": "Consensus attempt",
+      "agentIds": [
+        "agent_l1_01",
+        "agent_l1_02",
+        "agent_l1_03",
+        "agent_l1_04"
+      ],
+      "visibility": "Candidate only; peer outputs hidden until layer closes",
+      "execution": "sequential"
+    },
+    {
+      "id": "layer_2",
+      "policyId": "policy_l2",
+      "label": "Layer 2",
+      "role": "Resolution round 2",
+      "agentIds": [
+        "agent_l2_01",
+        "agent_l2_02",
+        "agent_l2_03"
+      ],
+      "visibility": "Candidate and dissent from the preceding round",
+      "execution": "sequential"
+    }
+  ]
+}

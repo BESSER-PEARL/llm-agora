@@ -1,0 +1,54 @@
+Scopes:
+    Projects: deliberation_demo
+Participants:
+    Individuals:
+        (Agent) agent_l1_01,
+        (Agent) agent_l1_02,
+        (Agent) agent_l1_03,
+        (Agent) agent_l1_04,
+        (Agent) agent_l1_05,
+        (Agent) agent_l2_01,
+        (Agent) agent_l2_02,
+        (Agent) agent_l2_03,
+        (Agent) agent_l3_01,
+        (Agent) agent_l3_02,
+        (Agent) agent_l3_03
+
+ComposedPolicy deliberation_policy {
+    Scope: deliberation_demo
+    Order:
+        Execution: parallel
+        RequireAll: true
+        CarryOver: false
+    Phases {
+        MajorityPolicy policy_l1 {
+            DecisionType as BooleanDecision
+            Participant list: agent_l1_01, agent_l1_02, agent_l1_03, agent_l1_04, agent_l1_05
+            Conditions:
+                Deadline: 1 days
+                MinParticipants: 5
+            Parameters:
+                ratio: 0.5
+        }
+
+        MajorityPolicy policy_l2 {
+            DecisionType as BooleanDecision
+            Participant list: agent_l2_01, agent_l2_02, agent_l2_03
+            Conditions:
+                Deadline: 1 days
+                MinParticipants: 3
+            Parameters:
+                ratio: 0.5
+        }
+
+        MajorityPolicy policy_l3 {
+            DecisionType as BooleanDecision
+            Participant list: agent_l3_01, agent_l3_02, agent_l3_03
+            Conditions:
+                Deadline: 1 days
+                MinParticipants: 3
+            Parameters:
+                ratio: 0.5
+        }
+    }
+}
