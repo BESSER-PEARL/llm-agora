@@ -8,7 +8,6 @@ engine remains the sole source of each governed accept/reject result.
 from __future__ import annotations
 
 import json
-import os
 import sys
 from collections import Counter
 from datetime import timedelta
@@ -17,23 +16,20 @@ from typing import Any
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-SIBLINGS = PROJECT_ROOT.parent
 
 
 def _load_engine() -> tuple[Any, Any, Any, Any, Any]:
-    dsl_root = Path(os.environ.get("GOVERNANCE_DSL_ROOT", SIBLINGS / "governanceDSL"))
-    engine_root = Path(os.environ.get("GOVERNANCE_ENGINE_ROOT", SIBLINGS / "GovernanceDecisionEngine"))
-    for root in (engine_root, dsl_root):
-        if not root.is_dir():
-            raise RuntimeError(f"Required sibling repository is absent: {root}")
-        if str(root) not in sys.path:
-            sys.path.insert(0, str(root))
-
-    from antlr4 import CommonTokenStream, InputStream
-    from antlr4.error.ErrorListener import ErrorListener
-    from governancedsl.grammar import govdslLexer, govdslParser
-    from governance.engine.parsing import parse_text
-    from governance.engine.semantics.runtime_metamodel import Interaction
+    try:
+        from antlr4 import CommonTokenStream, InputStream
+        from antlr4.error.ErrorListener import ErrorListener
+        from governancedsl.grammar import govdslLexer, govdslParser
+        from governance.engine.parsing import parse_text
+        from governance.engine.semantics.runtime_metamodel import Interaction
+    except ModuleNotFoundError as error:
+        raise RuntimeError(
+            "Governance packages are missing from this Python environment. "
+            "Install services/orchestrator/requirements.txt in the active Conda environment."
+        ) from error
 
     return CommonTokenStream, InputStream, ErrorListener, (govdslLexer, govdslParser, parse_text), Interaction
 
@@ -119,7 +115,7 @@ def evaluate_fixture(fixture: dict[str, Any]) -> dict[str, Any]:
         deadlines = [condition for condition in phase.conditions
                      if type(condition).__name__ == "Deadline"]
         if (len(phase.conditions) != 2 or len(deadlines) != 1
-                or deadlines[0].offset != timedelta(days=1)):
+                or deadlines[0].offset != timedelta(days=config_layer.get("deadlineDays", 1))):
             raise ValueError(f"Unexpected conditions in {expected_id}")
         if type(phase.decision_type).__name__ != "BooleanDecision":
             raise ValueError(f"Unexpected decision type in {expected_id}")
@@ -175,8 +171,9 @@ def evaluate_fixture(fixture: dict[str, Any]) -> dict[str, Any]:
             collab.vote(individual, output["vote"] == "approve", output.get("rationale", ""))
 
         eligible = len(layer["agentIds"])
-        # The engine's MinimumParticipant visitor returns False for an incomplete
-        # phase. That False is not a substantive rejection of the candidate.
+        # Parsed MinimumParticipant currently has no evaluation mode and is
+        # skipped by check_conditions. A partial ballot can therefore be
+        # accepted based on votes cast; keep it out of governed evaluation.
         complete = len(votes) == eligible
         decision = interaction.make_decision(collab, phase, None) if complete else None
         audit_phases.append({
@@ -188,11 +185,15 @@ def evaluate_fixture(fixture: dict[str, Any]) -> dict[str, Any]:
             "invalidOutputs": counts["invalid"],
             "abstentions": counts["abstain"],
             "missingOutputs": eligible - len(phase_outputs),
+            "closureReason": "all_valid_votes" if complete else "scripted_deadline",
             "decision": _decision_name(decision),
             "evaluatedByEngine": complete,
         })
 
-    root_decision = interaction.compose_decision(collab, root) if composed else collab._is_decided
+    # Until the upstream engine enforces minimum participation itself, an
+    # incomplete phase must never let an OR composition accept the run.
+    all_phases_complete = all(phase["evaluatedByEngine"] for phase in audit_phases)
+    root_decision = (interaction.compose_decision(collab, root) if composed else collab._is_decided) if all_phases_complete else None
     return {
         "schemaVersion": "0.1.0",
         "scenarioId": fixture.get("scenarioId"),

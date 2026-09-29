@@ -69,6 +69,20 @@ def test_partial_valid_ballots_do_not_become_rejection() -> None:
     result = evaluate_fixture(fixture)
     assert result["engineDecision"] == "undecided"
     assert result["phases"][0]["evaluatedByEngine"] is False
+    assert result["phases"][0]["closureReason"] == "scripted_deadline"
+
+
+def test_incomplete_phase_cannot_accept_composed_root() -> None:
+    fixture = json.loads((CASE_DIRECTORY / "consensus-support.json").read_text(encoding="utf-8"))
+    second_policy = fixture["workflow"]["layers"][1]["policyId"]
+    output = next(output for output in fixture["outputs"] if output["policyId"] == second_policy)
+    output["kind"] = "abstain"
+    output.pop("vote")
+    result = evaluate_fixture(fixture)
+    assert result["phases"][0]["decision"] == "accepted"
+    assert result["phases"][1]["decision"] == "undecided"
+    assert result["engineDecision"] == "undecided"
+    assert result["engineEvaluatedRoot"] is False
 
 
 def test_tampered_threshold_is_rejected() -> None:

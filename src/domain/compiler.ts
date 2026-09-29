@@ -28,13 +28,17 @@ export function validateConfig(config: RunConfig): { errors: string[]; warnings:
     if (!Number.isInteger(layer.agentCount) || layer.agentCount < 1 || layer.agentCount > 8) {
       errors.push(`Layer ${index + 1} needs 1–8 agents.`)
     }
+    const deadlineDays = layer.deadlineDays ?? 1
+    if (!Number.isInteger(deadlineDays) || deadlineDays < 1 || deadlineDays > 365) {
+      errors.push(`Layer ${index + 1} needs a deadline of 1–365 whole days.`)
+    }
     if (config.templateId === 'consensus' && index === 0 && layer.procedure !== 'ConsensusPolicy') {
       errors.push('The first consensus layer must use ConsensusPolicy.')
     }
   })
-  warnings.push('The browser uses a simulator. Exported cases can be checked with the Python Decision Engine in a local compatibility harness; this UI does not call it yet.')
+  warnings.push('A local Python API compiles this form and evaluates scripted ballots with the Governance Decision Engine. Start it before running a scenario.')
   warnings.push('Abstention and human review are run statuses; the current DSL does not encode them.')
-  warnings.push('The current engine can decide early on partial ballots. Real execution remains disabled pending an integration check.')
+  warnings.push('Incomplete ballots are held without a governed decision. Provider calls and elapsed-time deadline execution are not enabled.')
   return { errors, warnings }
 }
 
@@ -67,7 +71,7 @@ function singlePolicy(config: RunConfig, index: number, nested: boolean): string
     `${indent}    DecisionType as BooleanDecision`,
     `${indent}    Participant list: ${ids.join(', ')}`,
     `${indent}    Conditions:`,
-    `${indent}        Deadline: 1 days`,
+    `${indent}        Deadline: ${layer.deadlineDays ?? 1} days`,
     `${indent}        MinParticipants: ${layer.agentCount}`,
   ]
   if (layer.procedure !== 'ConsensusPolicy') {

@@ -75,6 +75,7 @@ export function createConfig(templateId: TemplateId): RunConfig {
       id: `layer_${index + 1}`,
       agentCount: count,
       procedure: template.defaultProcedures[index] ?? 'MajorityPolicy',
+      deadlineDays: 1,
     })),
   }
 }
@@ -87,6 +88,7 @@ export function resizeLayers(config: RunConfig, nextCount: number): RunConfig {
       id: `layer_${index + 1}`,
       agentCount: template.defaultCounts[index] ?? 3,
       procedure: template.defaultProcedures[index] ?? 'MajorityPolicy',
+      deadlineDays: 1,
     },
   )
   return { ...config, layers }

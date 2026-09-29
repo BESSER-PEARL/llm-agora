@@ -25,6 +25,17 @@ describe('deterministic policy compilation', () => {
     expect(first.workflow.layers[0].agentIds).toEqual(second.workflow.layers[0].agentIds.slice(0, 5))
     expect(second.dsl).toContain('agent_l2_01')
   })
+
+  it('compiles a changed deadline for its own layer and rejects invalid durations', () => {
+    const config = createConfig('review')
+    config.layers[1].deadlineDays = 10
+    const compiled = compileConfig(config)
+    expect(compiled.errors).toEqual([])
+    expect(compiled.dsl.match(/Deadline: 10 days/g)).toHaveLength(1)
+    expect(compiled.dsl.match(/Deadline: 1 days/g)).toHaveLength(2)
+    config.layers[1].deadlineDays = 0
+    expect(compileConfig(config).errors).toContain('Layer 2 needs a deadline of 1–365 whole days.')
+  })
 })
 
 describe('simulated dispositions', () => {
@@ -37,6 +48,8 @@ describe('simulated dispositions', () => {
     expect(missing.engineDecision).toBe('undecided')
     expect(missing.phases[0].valid).toBe(0)
     expect(missing.phases[0].invalidOutputs + missing.phases[0].abstentions).toBe(missing.phases[0].eligible)
+    expect(missing.phases[0].closureReason).toBe('scripted_deadline')
+    expect(missing.events.some((event) => event.type === 'scripted_deadline')).toBe(true)
     const risk = simulate(panel, 'risk')
     expect(risk.runStatus).toBe('human_review')
     expect(risk.engineDecision).toBe('accepted')

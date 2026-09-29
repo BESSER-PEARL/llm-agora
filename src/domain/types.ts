@@ -8,6 +8,7 @@ export interface LayerConfig {
   id: string
   agentCount: number
   procedure: Procedure
+  deadlineDays?: number
 }
 
 export interface RunConfig {
@@ -36,7 +37,7 @@ export interface WorkflowSpec {
 
 export interface TraceEvent {
   sequence: number
-  type: 'phase_open' | 'agent_output' | 'invalid_output' | 'abstention' | 'alternative' | 'phase_close' | 'run_disposition'
+  type: 'phase_open' | 'agent_output' | 'invalid_output' | 'abstention' | 'alternative' | 'scripted_deadline' | 'phase_close' | 'run_disposition'
   layerId?: string
   policyId?: string
   participantId?: string
@@ -60,6 +61,7 @@ export interface PhaseResult {
   invalidOutputs: number
   abstentions: number
   threshold: string
+  closureReason: 'all_valid_votes' | 'scripted_deadline'
   decision: EngineDecision
   dissentIds: string[]
 }
@@ -76,4 +78,44 @@ export interface Simulation {
   reasonCodes: string[]
   explanation: string
   fixtureVersion: '0.1.0'
+}
+
+export interface EnginePhaseAudit {
+  policyId: string
+  procedure: Procedure
+  eligible: number
+  approvals: number
+  rejections: number
+  invalidOutputs: number
+  abstentions: number
+  missingOutputs: number
+  closureReason: 'all_valid_votes' | 'scripted_deadline'
+  decision: EngineDecision
+  evaluatedByEngine: boolean
+}
+
+export interface EngineAudit {
+  schemaVersion: '0.1.0'
+  scenarioId: ScenarioId
+  rootPolicyId: string
+  phases: EnginePhaseAudit[]
+  engineDecision: EngineDecision
+  engineEvaluatedRoot: boolean
+  unsubmittedOutputs: number
+}
+
+export interface EngineSimulationResponse {
+  schemaVersion: '0.1.0'
+  mode: 'synthetic-engine-demo'
+  dsl: string
+  workflow: WorkflowSpec
+  outputs: {
+    policyId: string
+    participantId: string
+    kind: 'vote' | 'invalid' | 'abstain'
+    vote?: 'approve' | 'reject'
+    rationale: string
+    sourceIds: string[]
+  }[]
+  engineAudit: EngineAudit
 }

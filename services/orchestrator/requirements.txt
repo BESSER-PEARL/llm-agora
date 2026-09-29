@@ -1,6 +1,10 @@
-# The two sibling repositories are imported read-only through PYTHONPATH by the adapter.
+# Python dependencies for the Conda environment.
 besser-agentic-framework==4.5.2
 besser==7.0.0
 antlr4-python3-runtime==4.13.1
+governancedsl==0.1.2
+besser-governance-engine==1.0.0
 nltk==3.9.1
 pytest~=8.4.2
+fastapi==0.116.2
+uvicorn>=0.30,<1

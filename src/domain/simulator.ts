@@ -2,6 +2,7 @@ import { compileConfig, participantId, policyId } from './compiler'
 import { layerRole, procedureLabel } from './templates'
 import type {
   EngineDecision,
+  EngineAudit,
   PhaseResult,
   RunConfig,
   RunStatus,
@@ -110,13 +111,12 @@ function phaseDecision(procedure: PhaseResult['procedure'], eligible: number, va
 }
 
 function aggregate(config: RunConfig, phases: PhaseResult[]): EngineDecision {
+  if (phases.some((phase) => phase.decision === 'undecided')) return 'undecided'
   if (config.templateId === 'consensus') {
     if (phases.some((phase) => phase.decision === 'accepted')) return 'accepted'
-    if (phases.some((phase) => phase.decision === 'undecided')) return 'undecided'
     return 'rejected'
   }
   if (phases.some((phase) => phase.decision === 'rejected')) return 'rejected'
-  if (phases.some((phase) => phase.decision === 'undecided')) return 'undecided'
   return 'accepted'
 }
 
@@ -135,8 +135,8 @@ function disposition(
   if (engineDecision === 'undecided') {
     return {
       status: 'abstained',
-      reasonCodes: ['INSUFFICIENT_VALID_PARTICIPATION', 'NO_GOVERNED_DECISION'],
-      explanation: 'The required valid participants did not produce eligible ballots, so no governed acceptance or rejection is claimed.',
+      reasonCodes: ['SCRIPTED_DEADLINE_EXPIRED', 'INSUFFICIENT_VALID_PARTICIPATION', 'NO_GOVERNED_DECISION'],
+      explanation: 'The scripted deadline expired without valid votes from every participant, so no governed acceptance or rejection is claimed.',
     }
   }
   if (config.templateId === 'consensus' && engineDecision === 'rejected' && scenarioId === 'split') {
@@ -160,7 +160,7 @@ function disposition(
   }
 }
 
-export function simulate(config: RunConfig, scenarioId: ScenarioId): Simulation {
+export function simulate(config: RunConfig, scenarioId: ScenarioId, governed?: EngineAudit): Simulation {
   const compiled = compileConfig(config)
   if (compiled.errors.length) throw new Error(compiled.errors.join(' '))
   const scenario = getScenario(scenarioId)
@@ -249,7 +249,20 @@ export function simulate(config: RunConfig, scenarioId: ScenarioId): Simulation 
     }
 
     const valid = approvals + rejections
-    const decision = phaseDecision(layer.procedure, layer.agentCount, valid, approvals)
+    const enginePhase = governed?.phases[layerIndex]
+    if (governed && (!enginePhase || enginePhase.policyId !== id
+      || enginePhase.eligible !== layer.agentCount
+      || enginePhase.approvals !== approvals || enginePhase.rejections !== rejections
+      || enginePhase.invalidOutputs !== invalidOutputs || enginePhase.abstentions !== abstentions
+      || enginePhase.missingOutputs !== 0
+      || enginePhase.closureReason !== (valid === layer.agentCount ? 'all_valid_votes' : 'scripted_deadline'))) {
+      throw new Error(`Server audit does not match the scripted outputs in ${id}.`)
+    }
+    const decision = enginePhase?.decision ?? phaseDecision(layer.procedure, layer.agentCount, valid, approvals)
+    const closureReason = enginePhase?.closureReason ?? (valid === layer.agentCount ? 'all_valid_votes' : 'scripted_deadline')
+    if (closureReason === 'scripted_deadline' && decision !== 'undecided') {
+      throw new Error(`Incomplete participation produced a governed decision in ${id}.`)
+    }
     const threshold = layer.procedure === 'ConsensusPolicy'
       ? `${layer.agentCount} of ${layer.agentCount} approvals`
       : layer.procedure === 'AbsoluteMajorityPolicy'
@@ -268,19 +281,35 @@ export function simulate(config: RunConfig, scenarioId: ScenarioId): Simulation 
       invalidOutputs,
       abstentions,
       threshold,
+      closureReason,
       decision,
       dissentIds,
     })
+    if (closureReason === 'scripted_deadline') {
+      add({
+        type: 'scripted_deadline',
+        layerId: layer.id,
+        policyId: id,
+        title: `${role}: scripted deadline reached`,
+        detail: `After ${layer.deadlineDays ?? 1} configured day(s), ${valid}/${layer.agentCount} participants had valid votes. This is a simulated expiry; no elapsed-time engine event ran.`,
+      })
+    }
     add({
       type: 'phase_close',
       layerId: layer.id,
       policyId: id,
       title: `${role}: ${decision}`,
-      detail: `${procedureLabel(layer.procedure)} requires ${threshold}. Counted ${approvals} approvals, ${rejections} objections, ${invalidOutputs} invalid outputs, and ${abstentions} abstentions.`,
+      detail: `${procedureLabel(layer.procedure)} requires ${threshold}. Counted ${approvals} approvals, ${rejections} objections, ${invalidOutputs} invalid outputs, and ${abstentions} abstentions. ${closureReason === 'scripted_deadline' ? 'No governed decision was requested from the engine.' : 'All eligible votes were submitted to the engine.'}`,
     })
   })
 
-  const engineDecision = aggregate(config, phases)
+  if (governed && (governed.scenarioId !== scenarioId || governed.phases.length !== phases.length)) {
+    throw new Error('Server audit does not match this scenario.')
+  }
+  const engineDecision = governed?.engineDecision ?? aggregate(config, phases)
+  if (phases.some((phase) => phase.decision === 'undecided') && engineDecision !== 'undecided') {
+    throw new Error('An incomplete phase produced a governed root decision.')
+  }
   const { status, reasonCodes, explanation } = disposition(config, scenarioId, engineDecision)
   add({
     type: 'run_disposition',
