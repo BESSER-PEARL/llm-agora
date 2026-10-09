@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Check, Clipboard, KeyRound, LoaderCircle, Play, X } from 'lucide-react'
+import { Check, Clipboard, KeyRound, LoaderCircle, MessagesSquare, Moon, Play, ShieldCheck, Sun, X } from 'lucide-react'
 import { buildConfig, resizeAgents, type Agent, type Model, type Output, type Provider, type RunResult } from './run'
 
 type Connection = { id: Provider; name: string; keyRequired: boolean }
@@ -21,6 +21,7 @@ async function api(path: string, body?: unknown) {
 }
 
 function App() {
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
   const [prompt, setPrompt] = useState('')
   const [criteria, setCriteria] = useState('')
   const [models, setModels] = useState<Model[]>([])
@@ -43,6 +44,19 @@ function App() {
   useEffect(() => {
     api('/api/health').then((data) => setProviders(data.providers)).catch(() => {})
   }, [])
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    document.documentElement.style.colorScheme = theme
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content',
+      getComputedStyle(document.documentElement).getPropertyValue('--page').trim())
+  }, [theme])
+
+  function toggleTheme() {
+    const next = theme === 'light' ? 'dark' : 'light'
+    setTheme(next)
+    try { localStorage.setItem('governed-answers-theme', next) } catch { /* Theme switching still works when storage is blocked. */ }
+  }
 
   function changed() { setResult(null); setError('') }
   function changeModel(kind: 'solution' | 'reviewer', id: string, modelId: string) {
@@ -123,10 +137,13 @@ function App() {
   </article>
 
   return <div className="app">
-    <header className="app-header"><h1>Governed answers</h1>
-      <button className="plain-button" type="button" disabled={busy} onClick={() => { setConnectionError(''); dialog.current?.showModal() }}>
+    <header className="app-header"><div className="brand"><img className="brand-logo" src="/besser-logo.png" alt="BESSER" width="128" height="34" /><h1>Governed answers</h1></div>
+      <div className="header-actions"><button className="plain-button" type="button" disabled={busy} onClick={() => { setConnectionError(''); dialog.current?.showModal() }}>
         <KeyRound size={17} /> Connections <span className="connection-count">{new Set(models.map((model) => model.provider)).size}</span>
-      </button>
+      </button><button className="icon-button theme-toggle" type="button" aria-label="Dark mode" aria-pressed={theme === 'dark'}
+        title={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`} onClick={toggleTheme}>
+        {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
+      </button></div>
     </header>
     <main>
       <form onSubmit={run} noValidate>
@@ -144,8 +161,7 @@ function App() {
           <AgentGroup kind="reviewer" title="Reviewers" agents={reviewers} models={models} providers={providers}
             onCount={(count) => { changed(); setReviewers((current) => resizeAgents(current, count, 'reviewer', models)) }} onModel={changeModel} />
         </fieldset>
-        <div className="run-bar"><div className="rule-field"><label htmlFor="strategy">Governance</label>
-          <select id="strategy" value="plurality" disabled={busy} onChange={() => {}}><option value="plurality">Most votes</option></select>
+        <div className="run-bar"><div className="rule-field"><span>Governance</span><strong>Most votes</strong>
         </div><button className="primary-button" type="submit" disabled={busy}>
           {busy ? <LoaderCircle className="spin" size={17} /> : <Play size={16} />} {busy ? 'Running' : 'Run'}
         </button></div>
@@ -209,12 +225,13 @@ function AgentGroup({ kind, title, agents, models, providers, onCount, onModel }
   kind: 'solution' | 'reviewer'; title: string; agents: Agent[]; models: Model[]; providers: Connection[];
   onCount: (count: number) => void; onModel: (kind: 'solution' | 'reviewer', id: string, modelId: string) => void;
 }) {
-  return <section className="agent-group"><div className="group-heading"><h2>{title}</h2><div className="count-field">
+  return <section className="agent-group" aria-label={title}><div className="group-heading"><h2>{kind === 'solution' ? <MessagesSquare size={16} /> : <ShieldCheck size={16} />}{title}</h2><div className="count-field">
     <label htmlFor={`${kind}-count`}>Agents</label><select id={`${kind}-count`} value={agents.length} onChange={(event) => onCount(Number(event.target.value))}>
       {(kind === 'solution' ? [2, 3, 4, 5] : [1, 2, 3, 4, 5]).map((count) => <option key={count}>{count}</option>)}</select></div></div>
     <div className="agent-list">{agents.map((agent, index) => <div className="agent-row" key={agent.id}>
       <label htmlFor={`${agent.id}-model`}>{kind === 'solution' ? 'Solution' : 'Reviewer'} {index + 1}</label>
-      <select id={`${agent.id}-model`} value={agent.modelId} disabled={!models.length} onChange={(event) => onModel(kind, agent.id, event.target.value)}>
+      <select id={`${agent.id}-model`} value={agent.modelId} title={models.find((model) => model.id === agent.modelId)?.name}
+        disabled={!models.length} onChange={(event) => onModel(kind, agent.id, event.target.value)}>
         {!models.length && <option value="">No connected models</option>}
         {providers.filter((provider) => models.some((model) => model.provider === provider.id)).map((provider) =>
           <optgroup key={provider.id} label={provider.name}>{models.filter((model) => model.provider === provider.id).map((model) =>

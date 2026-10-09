@@ -34,6 +34,8 @@ Open the address printed by Vite, normally [http://127.0.0.1:5173/](http://127.0
 3. Choose 2-5 solution agents and 1-5 reviewers, with a model for each.
 4. Click **Run**. View the selected answer, all answers, and reviewer choices.
 
+The sun/moon button switches between light and dark mode. On your first visit the app follows your system appearance; an explicit choice is remembered locally. BESSER branding and the Sora font are served with the app, without external font requests.
+
 Supported connections are OpenAI, Anthropic, Ollama, and an OpenAI-compatible LiteLLM proxy. Ollama defaults to `http://127.0.0.1:11434`; LiteLLM defaults to `http://127.0.0.1:4000`. Administrators can set `OLLAMA_BASE_URL` or `LITELLM_BASE_URL` before starting the API. Hosted providers need API keys. Running models can incur provider charges.
 
 API keys live in browser memory, are passed to the local backend for each request, and are not stored in localStorage, sessionStorage, run results, or application logs. Refreshing disconnects providers. Keys are sent only to their matching configured provider; a configured proxy may keep its own logs.
