@@ -1,64 +1,58 @@
-# governance-llm-web
+# Governed answers
 
-governance-llm-web is a local research demo for configuring multi-agent deliberations through a form. It generates a Governance DSL policy, submits **synthetic** agent votes to the existing Python Governance Decision Engine, and shows the result with an audit trail. It makes no LLM provider calls and needs no accounts or API keys.
+A local, no-code app: independent solution models answer a prompt, reviewers choose among those answers, and the Governance Decision Engine selects the winner.
 
-## Start the demo on Windows
+## Run locally
 
-You need [Conda](https://docs.conda.io/projects/conda/en/latest/user-guide/install/index.html) and an internet connection for the first installation. **Only this repository is needed.** Conda supplies Python, Node.js, and npm; pip installs [Governance DSL 0.1.2](https://pypi.org/project/governancedsl/0.1.2/) and [Governance Decision Engine 1.0.0](https://pypi.org/project/besser-governance-engine/1.0.0/) from PyPI. The two other repositories do not need to be cloned beside this one.
-
-Open PowerShell in the `web-governance-llm` folder. You can open the folder in File Explorer and choose **Open in Terminal**. If `conda` is not recognized in PowerShell, run `conda init powershell` from Anaconda Prompt, then open a new PowerShell window.
-
-### One-time setup
+Use Python 3.12 and Node.js 20.19+ or 22.12+. Run installation commands from this repository root:
 
 ```powershell
-conda env create -f environment.yml
-conda activate governance-llm-web
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 python -m pip install -r services\orchestrator\requirements.txt
 npm install
 ```
 
-Both governance packages are pinned in [`services/orchestrator/requirements.txt`](services/orchestrator/requirements.txt). When newer releases are available, update those pins and rerun the compatibility tests before using them for a demo.
+The supplied `environment.yml` is an alternative Conda environment. The requirements install the bundled `packages/besser_governance_engine-1.1.0.dev0-py3-none-any.whl`. It contains the authorized local engine change; version 1.0.0 on PyPI does not have the choice-ballot API. No sibling checkout or `PYTHONPATH` is required.
 
-For later sessions, run `conda activate governance-llm-web` in **each** new terminal. You do not need to repeat the installation commands.
-An existing `.venv` folder in this checkout is unused by these instructions.
-
-### Terminal 1 — Python API and decision engine
+Start the API and website in separate terminals:
 
 ```powershell
-conda activate governance-llm-web
+# Terminal 1, with the Python environment activated
 python -m uvicorn services.orchestrator.server:app --host 127.0.0.1 --port 8000
+
+# Terminal 2
+npm run dev -- --host 127.0.0.1
 ```
 
-Keep this terminal open. To check that the API is ready, open [http://127.0.0.1:8000/api/health](http://127.0.0.1:8000/api/health) in a browser. It should show `"status":"ok"`.
+Open the address printed by Vite, normally [http://127.0.0.1:5173/](http://127.0.0.1:5173/). Both servers are required. Keep them bound to loopback; this prototype is not an authenticated public service.
 
-### Terminal 2 — Website
+## Use
+
+1. Open **Connections**, select a provider, and load its available models.
+2. Enter a prompt and, optionally, review criteria.
+3. Choose 2-5 solution agents and 1-5 reviewers, with a model for each.
+4. Click **Run**. View the selected answer, all answers, and reviewer choices.
+
+Supported connections are OpenAI, Anthropic, Ollama, and an OpenAI-compatible LiteLLM proxy. Ollama defaults to `http://127.0.0.1:11434`; LiteLLM defaults to `http://127.0.0.1:4000`. Administrators can set `OLLAMA_BASE_URL` or `LITELLM_BASE_URL` before starting the API. Hosted providers need API keys. Running models can incur provider charges.
+
+API keys live in browser memory, are passed to the local backend for each request, and are not stored in localStorage, sessionStorage, run results, or application logs. Refreshing disconnects providers. Keys are sent only to their matching configured provider; a configured proxy may keep its own logs.
+
+## V1 boundary
+
+**Most votes** is unweighted plurality: the unique highest count wins, even below 50%. The engine, not the browser or orchestrator, counts votes and selects the answer. Ties have no winner. Every reviewer must select a valid answer; explicit abstentions do not satisfy the quorum. Failed or malformed reviews remain missing and produce an incomplete run.
+
+Only successful solution answers enter the ballot; at least two are required. Reviewers receive candidate IDs and original text, not provider identities or other reviewers' choices. The selected text is returned unchanged, not synthesized.
+
+This is a single-request, in-memory workflow. There is no durable history, job queue, automatic retry, browsing/URL-verification tool, or resumed ballot. The engine supports deadlines, but this app does not wait a day for missing reviewers: it reports the ballot as pending and the run as incomplete. Consensus/fallback, weighted choice, and leader-driven choice are deferred rather than displayed as working options.
+
+## Verify
 
 ```powershell
-conda activate governance-llm-web
-npm run dev
+npm test
+npm run build
+python -m pytest services/orchestrator/test_run.py -q
+python -m pip check
 ```
 
-Keep this terminal open too. Open the **Local** URL printed by Vite, usually [http://localhost:5173/](http://localhost:5173/). The website forwards `/api` requests to the Python API on port 8000. Stop either server later with **Ctrl+C** in its terminal.
-
-## Walk through the demo
-
-1. **Configure:** Select one of the three templates. Change the number of layers, agents, voting procedure, or deadline in days. The workflow map and exact generated Governance DSL update as you edit the form.
-2. **Simulate:** Choose a synthetic scenario and click **Run with engine**. Use **Step**, **Play**, or **Show all** to inspect the deliberation trace.
-3. **Audit trail:** See each phase's votes and decision, the overall engine result, the run status, reason codes, dissent, and synthetic source references. Click **Export audit JSON** to save the record.
-
-For a short demonstration, try **Independent panel → Supported claim** (accepted), then **Unsupported claim** (rejected), **Evidence gap** (abstained), and **Health risk signal** (human review). The **Consensus & dissent → Material disagreement** combination shows preserved objections and escalation.
-
-## What the demo does and does not execute
-
-The Python API compiles the form again, parses the resulting Governance DSL, and uses the existing Decision Engine to evaluate complete synthetic ballots. The UI distinguishes the engine's accepted/rejected result from an application-level abstention or human-review status.
-
-Deadlines are always present in the generated policy and can currently be set to **1–365 whole days** per layer. This demo does **not** wait for real time to elapse: an incomplete ballot shows a clearly labeled *scripted deadline* and receives no governed accept/reject decision. Seconds and minutes are not yet accepted by the existing DSL grammar. The health scenario uses synthetic data and is not medical advice.
-
-## If something does not start
-
-- **Website says it cannot reach the local Python API:** Check that Terminal 1 is still running and that the [health URL](http://127.0.0.1:8000/api/health) responds.
-- **`conda` is not recognized:** Initialize PowerShell from Anaconda Prompt with `conda init powershell`, then reopen PowerShell.
-- **A governance package is missing:** Activate `governance-llm-web`, then repeat `python -m pip install -r services\orchestrator\requirements.txt`.
-- **`npm` is not recognized:** Activate `governance-llm-web`; Node.js and npm are part of `environment.yml`.
-- **Optional NLTK or agent-framework warnings appear:** If the health URL responds and the simulation runs, those warnings do not prevent this demo.
-- **Port 5173 is busy:** Open the different Local URL that Vite prints. The Python API must remain on port 8000 unless you also update the proxy in `vite.config.ts`.
+Backend tests use stubbed provider responses with the real packaged engine. They do not make paid model calls. Implementation notes and visual verification are in `.claude/`.

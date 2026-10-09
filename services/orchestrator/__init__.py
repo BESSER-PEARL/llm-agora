@@ -1,1 +1,1 @@
-"""Headless Governance Decision Engine compatibility adapter."""
+"""Independent model answers, reviewer choices, and engine-owned decisions."""

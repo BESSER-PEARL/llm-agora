@@ -1,54 +1,41 @@
-"""Local API connecting form selections to the existing Decision Engine."""
+"""Local provider connections and governed real-model runs."""
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from services.orchestrator.engine_bridge import engine_status
+from services.orchestrator.models import ConnectionRequest, RunRequest
+from services.orchestrator.providers import PROVIDERS, ProviderError, list_models
+from services.orchestrator.run import execute_run
 
-from __future__ import annotations
+app = FastAPI(title="Governed answers", version="1.0")
 
-from typing import Any
-
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, ConfigDict
-
-from services.orchestrator.engine_bridge import evaluate_fixture
-from services.orchestrator.policy_compiler import compile_config
-from services.orchestrator.synthetic import scripted_outputs
-
-
-app = FastAPI(title="governance-llm-web API", version="0.1.0")
-
-
-class SimulationRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    schemaVersion: str
-    config: dict[str, Any]
-    scenarioId: str
-
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, error: RequestValidationError):
+    # Input echoes can contain credentials; return only field locations.
+    return JSONResponse(status_code=422, content={"detail": "Invalid run configuration",
+        "fields": [".".join(str(part) for part in issue["loc"]) for issue in error.errors()]})
 
 @app.get("/api/health")
-def health() -> dict[str, str]:
-    return {"status": "ok", "mode": "synthetic-engine-demo"}
+def health():
+    return {"status": "ok", "engine": engine_status(),
+        "providers": [{"id": key, "name": value["name"], "keyRequired": value["keyRequired"]}
+                      for key, value in PROVIDERS.items()]}
 
-
-@app.post("/api/simulations")
-def run_simulation(request: SimulationRequest) -> dict[str, Any]:
-    if request.schemaVersion != "0.1.0":
-        raise HTTPException(status_code=422, detail="Unsupported request version")
+@app.post("/api/models")
+async def models(connection: ConnectionRequest):
     try:
-        dsl, workflow = compile_config(request.config)
-        outputs = scripted_outputs(request.config, request.scenarioId)
-        audit = evaluate_fixture({
-            "schemaVersion": "0.1.0",
-            "scenarioId": request.scenarioId,
-            "config": request.config,
-            "workflow": workflow,
-            "dsl": dsl,
-            "outputs": outputs,
-        })
-    except ValueError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
-    return {
-        "schemaVersion": "0.1.0",
-        "mode": "synthetic-engine-demo",
-        "dsl": dsl,
-        "workflow": workflow,
-        "outputs": outputs,
-        "engineAudit": audit,
-    }
+        result = await list_models(connection.provider, connection.key.get_secret_value())
+    except ProviderError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    return {"models": result}
+
+@app.post("/api/runs")
+async def run(request: RunRequest):
+    if not engine_status()["available"]:
+        raise HTTPException(status_code=503, detail="The choice-voting engine is not installed")
+    try:
+        return await execute_run(request)
+    except ProviderError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    except (ValueError, ImportError):
+        raise HTTPException(status_code=503, detail="The decision engine could not evaluate this run") from None

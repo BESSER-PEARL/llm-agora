@@ -1,0 +1,57 @@
+"""Validated configuration for the fixed three-stage run."""
+from typing import Literal
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
+
+Provider = Literal["openai", "anthropic", "ollama", "litellm"]
+DEFAULT_CRITERIA = "Choose the answer that best addresses the question. Assess accuracy, feasibility, relevant detail, and uncertainty. Explain your choice. Do not claim that URLs or facts were verified unless verification evidence is supplied."
+
+class AgentConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(pattern=r"^(solution|reviewer)_[1-5]$")
+    provider: Provider
+    model: str = Field(min_length=1, max_length=150, pattern=r"^[A-Za-z0-9_.:/-]+$")
+
+class RunConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    schemaVersion: Literal["1.0"] = "1.0"
+    prompt: str = Field(min_length=1, max_length=20000)
+    criteria: str = Field(default="", max_length=4000)
+    solutions: list[AgentConfig] = Field(min_length=2, max_length=5)
+    reviewers: list[AgentConfig] = Field(min_length=1, max_length=5)
+    strategy: Literal["plurality"] = "plurality"
+
+    @field_validator("prompt", "criteria")
+    @classmethod
+    def trim_text(cls, value: str) -> str:
+        return value.strip()
+
+    @model_validator(mode="after")
+    def validate_groups(self):
+        if not self.prompt:
+            raise ValueError("Enter a prompt")
+        for kind, group in (("solution", self.solutions), ("reviewer", self.reviewers)):
+            if [agent.id for agent in group] != [f"{kind}_{index + 1}" for index in range(len(group))]:
+                raise ValueError(f"Invalid {kind} IDs")
+        return self
+
+class RunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    config: RunConfig
+    credentials: dict[Provider, SecretStr] = Field(default_factory=dict, exclude=True)
+
+class ConnectionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    provider: Provider
+    key: SecretStr = Field(default=SecretStr(""), exclude=True)
+
+class ReviewChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    candidateId: str | None
+    rationale: str = Field(min_length=1, max_length=4000)
+
+    @field_validator("rationale")
+    @classmethod
+    def nonempty_rationale(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Explain the choice")
+        return value.strip()
