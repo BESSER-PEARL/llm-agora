@@ -44,7 +44,7 @@ API keys live in browser memory, are passed to the local backend for each reques
 
 The engine owns all counting and winner selection. The dropdown offers:
 
-- **Most votes (plurality)**: the unique highest count wins, even below 50%. Every reviewer must make a valid choice; abstentions do not satisfy its full quorum. This remains an explicitly named engine extension, not a rename to Majority.
+- **Most votes (plurality)**: the unique highest count wins, even below 50%. Every reviewer must make a valid choice; abstentions do not satisfy its full quorum. The server compiles this option to `MajorityPolicy` with `ElementList` and `ratio: 0.0`; the engine selects the winner in ordinary policy mode without an external plurality flag.
 - **Majority** (`MajorityPolicy`): the unique highest count must exceed the selected ratio of valid choices. Abstentions do not enter the denominator. The default threshold is 50%.
 - **Absolute majority** (`AbsoluteMajorityPolicy`): the unique highest count must exceed the selected ratio of all eligible reviewers, including abstentions. The default threshold is 50%.
 - **Leader-driven** (`LeaderDrivenPolicy`): only the selected reviewer is a policy participant; their choice wins. All other reviewers still review independently and their reviews are advisory. A missing/invalid leader choice produces an incomplete ballot; abstaining produces no winner. No fallback is used.

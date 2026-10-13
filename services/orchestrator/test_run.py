@@ -42,6 +42,38 @@ def fake_run(monkeypatch, choices, failed_solutions=()):
 def choice(candidate):
     return {"candidateId": candidate, "rationale": "Best fit for the criteria"}
 
+def test_plurality_policy_can_be_reloaded_without_a_strategy():
+    configured = RunConfig.model_validate(payload(4, 5)["config"])
+    dsl = compile_config(configured)
+    assert "MajorityPolicy choose_answer" in dsl
+    assert "DecisionType as ElementList:" in dsl
+    assert "ratio: 0.0" in dsl
+    assert "MinParticipants: 5" in dsl
+    assert configured.ratio is None
+    candidates = {agent.id for agent in configured.solutions}
+    reviewers = {agent.id for agent in configured.reviewers}
+    ballot = open_ballot(dsl, candidates, reviewers, "reloaded-run")
+    from governance.engine.choice_voting import ChoiceVote
+    from datetime import datetime, timezone
+    for reviewer, candidate in zip(sorted(reviewers),
+                                   ["solution_1", "solution_1", "solution_2", "solution_3", "solution_4"]):
+        ballot.cast(ChoiceVote(reviewer, candidate, datetime.now(timezone.utc), "Best fit"))
+    decision = ballot.evaluate(as_of=datetime.now(timezone.utc)).to_dict()
+    assert decision["status"] == "selected"
+    assert decision["winner_element_id"] == "solution_1"
+
+def test_plurality_selects_a_unique_winner_below_half(monkeypatch):
+    fake_run(monkeypatch, [choice("solution_1"), choice("solution_1"),
+                           choice("solution_2"), choice("solution_3"), choice("solution_4")])
+    response = client.post("/api/runs", json=payload(4, 5))
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["status"] == "selected"
+    assert result["reason"] == "threshold_met"
+    assert result["decision"]["counts"] == {"solution_1": 2, "solution_2": 1, "solution_3": 1, "solution_4": 1}
+    assert result["decision"]["winner_element_id"] == "solution_1"
+    assert result["winner"]["text"] == "Original answer from solution-1"
+
 def test_engine_selects_plurality_and_preserves_original_answer(monkeypatch):
     observed = fake_run(monkeypatch, [choice("solution_1"), choice("solution_1"),
                                      choice("solution_2"), choice("solution_3")])

@@ -25,7 +25,7 @@ async def execute_run(request: RunRequest) -> dict:
     eligible = {config.leaderId} if config.strategy == "leader_driven" else {agent.id for agent in config.reviewers}
     # Validate engine compatibility before starting billable provider calls.
     open_ballot(compile_config(config), {agent.id for agent in config.solutions},
-                eligible, run_id, config.strategy)
+                eligible, run_id)
     keys = {provider: value.get_secret_value() for provider, value in request.credentials.items()}
     for provider in {agent.provider for agent in config.solutions + config.reviewers}:
         providers.validate_credentials(provider, keys.get(provider, ""))
@@ -51,7 +51,7 @@ async def execute_run(request: RunRequest) -> dict:
                     "solutions": solutions, "reviews": [], "decision": None, "winner": None}
         dsl = compile_config(config, [item["id"] for item in candidates])
         ballot = open_ballot(dsl, {item["id"] for item in candidates},
-                             eligible, run_id, config.strategy)
+                             eligible, run_id)
         review_input = json.dumps({"question": config.prompt, "criteria": config.criteria or DEFAULT_CRITERIA,
                                   "candidates": candidates}, ensure_ascii=False)
         instructions = ("Evaluate the supplied candidate answers against the question and criteria. "

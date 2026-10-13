@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Check, Clipboard, KeyRound, LoaderCircle, MessagesSquare, Moon, Play, ShieldCheck, Sun, X } from 'lucide-react'
 import { buildConfig, resizeAgents, type Agent, type Model, type Output, type Provider, type RunResult, type Strategy } from './run'
+import WinnerPage from './WinnerPage'
+import { outputName } from './result'
 
 type Connection = { id: Provider; name: string; keyRequired: boolean }
 const initialProviders: Connection[] = [
@@ -39,6 +41,8 @@ function App() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<RunResult | null>(null)
+  const [page, setPage] = useState<'setup' | 'result'>('setup')
+  const previousPage = useRef(page)
   const [tab, setTab] = useState<'outcome' | 'answers' | 'reviews'>('outcome')
   const [copied, setCopied] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
@@ -47,6 +51,24 @@ function App() {
   useEffect(() => {
     api('/api/health').then((data) => setProviders(data.providers)).catch(() => {})
   }, [])
+
+  useEffect(() => {
+    const syncPage = () => {
+      if (window.location.hash === '#result' && !result?.winner) window.history.replaceState(null, '', window.location.pathname + window.location.search)
+      setPage(window.location.hash === '#result' && result?.winner ? 'result' : 'setup')
+    }
+    syncPage()
+    window.addEventListener('hashchange', syncPage)
+    return () => window.removeEventListener('hashchange', syncPage)
+  }, [result])
+
+  useEffect(() => {
+    if (previousPage.current === 'result' && page === 'setup') {
+      window.scrollTo(0, 0)
+      promptField.current?.focus({ preventScroll: true })
+    }
+    previousPage.current = page
+  }, [page])
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -61,7 +83,16 @@ function App() {
     try { localStorage.setItem('governed-answers-theme', next) } catch { /* Theme switching still works when storage is blocked. */ }
   }
 
-  function changed() { setResult(null); setError('') }
+  function changed() {
+    setResult(null); setError('')
+    if (window.location.hash === '#result') window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    setPage('setup')
+  }
+  function showResult() {
+    if (window.location.hash !== '#result') window.history.pushState(null, '', '#result')
+    setPage('result')
+  }
+  function backToSetup() { window.location.hash = ''; setPage('setup') }
   function changeModel(kind: 'solution' | 'reviewer', id: string, modelId: string) {
     changed()
     const update = (agents: Agent[]) => agents.map((agent) => agent.id === id ? { ...agent, modelId } : agent)
@@ -114,7 +145,12 @@ function App() {
     catch (failure) { setError((failure as Error).message); return }
     setBusy(true)
     setResult(null)
-    try { setResult(await api('/api/runs', { config, credentials })); setTab('outcome') }
+    try {
+      const completed = await api('/api/runs', { config, credentials }) as RunResult
+      setResult(completed)
+      if (completed.winner) showResult()
+      else setTab('outcome')
+    }
     catch (failure) { setError(failure instanceof Error ? failure.message : 'The run failed.') }
     finally { setBusy(false) }
   }
@@ -125,7 +161,7 @@ function App() {
   }
 
   const connection = providers.find((item) => item.id === provider)
-  const names = (id: string) => id.replace('solution_', 'Answer ').replace('reviewer_', 'Reviewer ')
+  const names = outputName
   const reason = result?.status === 'incomplete' ? 'An eligible reviewer did not return a valid choice.'
     : result?.reason === 'tie' ? 'The highest vote count is tied.'
     : result?.reason === 'insufficient_participation' ? 'Too few eligible reviewers selected an answer.'
@@ -143,14 +179,16 @@ function App() {
 
   return <div className="app">
     <header className="app-header"><div className="brand"><img className="brand-logo" src="/besser-logo.png" alt="BESSER" width="128" height="34" /><h1>Governed answers</h1></div>
-      <div className="header-actions"><button className="plain-button" type="button" disabled={busy} onClick={() => { setConnectionError(''); dialog.current?.showModal() }}>
+      <div className="header-actions">{page === 'setup' && <button className="plain-button" type="button" disabled={busy} onClick={() => { setConnectionError(''); dialog.current?.showModal() }}>
         <KeyRound size={17} /> Connections <span className="connection-count">{new Set(models.map((model) => model.provider)).size}</span>
-      </button><button className="icon-button theme-toggle" type="button" aria-label="Dark mode" aria-pressed={theme === 'dark'}
+      </button>}<button className="icon-button theme-toggle" type="button" aria-label="Dark mode" aria-pressed={theme === 'dark'}
         title={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`} onClick={toggleTheme}>
         {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
       </button></div>
     </header>
+    <p className="sr-only" role="status">{result?.winner ? `Run complete. ${names(result.winner.id)} selected.` : ''}</p>
     <main>
+      {page === 'result' && result?.winner ? <WinnerPage result={result} providers={providers} onBack={backToSetup} /> : <>
       <form onSubmit={run} noValidate>
         <label className="prompt-label" htmlFor="prompt">Your prompt</label>
         <textarea ref={promptField} id="prompt" className="prompt-input" rows={4} maxLength={20000} value={prompt}
@@ -197,7 +235,9 @@ function App() {
         {busy && <p className="run-status" role="status">Generating answers and reviewer choices...</p>}
         {error && <p className="error-text" role="alert">{error}</p>}
       </form>
-      {result && <section className="results" aria-label="Run result">
+      {result?.winner && <div className="previous-result"><span>An answer was selected for this setup.</span>
+        <button className="plain-button" type="button" onClick={showResult}>View selected answer</button></div>}
+      {result && !result.winner && <section className="results" aria-label="Run result">
         <div className="results-heading"><h2>{result.winner ? 'Selected answer' : 'No winner'}</h2>
           <span className={result.winner ? 'status selected' : 'status unresolved'}>{result.winner ? 'Selected' : 'Unresolved'}</span></div>
         {reason && <p className="outcome-reason">{reason}</p>}
@@ -232,6 +272,7 @@ function App() {
           </tbody></table>
         </details>}
       </section>}
+      </>}
     </main>
     <dialog ref={dialog} className="connection-dialog" aria-labelledby="connections-title"
       onCancel={(event) => { if (connecting) event.preventDefault(); else setKey('') }}>

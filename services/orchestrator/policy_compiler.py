@@ -10,7 +10,8 @@ def compile_config(config: RunConfig, candidate_ids: list[str] | None = None) ->
     policy_type = {"plurality": "MajorityPolicy", "majority": "MajorityPolicy",
                    "absolute_majority": "AbsoluteMajorityPolicy", "leader_driven": "LeaderDrivenPolicy"}[config.strategy]
     reviewers = [config.leaderId] if config.strategy == "leader_driven" else [agent.id for agent in config.reviewers]
-    parameters = ["    Parameters:", f"        ratio: {Decimal(str(config.ratio)):f}"] if config.ratio is not None else []
+    ratio = 0.0 if config.strategy == "plurality" else config.ratio
+    parameters = ["    Parameters:", f"        ratio: {Decimal(str(ratio)):f}"] if ratio is not None else []
     return "\n".join([
         "Scopes:", "    Projects: governed_answers", "Participants:", "    Individuals:",
         "        " + ", ".join(f"(Agent) {name}" for name in participants),

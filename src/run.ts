@@ -4,9 +4,9 @@ export type Agent = { id: string; modelId: string }
 export type AgentConfig = { id: string; provider: Provider; model: string }
 export type Strategy = 'plurality' | 'majority' | 'absolute_majority' | 'leader_driven'
 export type Governance = { strategy: Strategy; ratio?: number; leaderId?: string }
-export type RunConfig = { schemaVersion: '1.0'; prompt: string; criteria: string; solutions: AgentConfig[]; reviewers: AgentConfig[]; strategy: Strategy; ratio?: number; leaderId?: string }
+export type RunConfig = { schemaVersion: '1.0'; prompt: string; criteria: string; solutions: AgentConfig[]; reviewers: AgentConfig[]; strategy: Strategy; ratio?: number | null; leaderId?: string | null }
 export type Output = { id: string; provider: Provider; model: string; status: string; text?: string; error?: string; candidateId?: string | null; rationale?: string }
-export type RunResult = { id: string; config: RunConfig; status: string; reason: string; solutions: Output[]; reviews: Output[]; winner: Output | null; decision: { status: string; reason: string; counts: Record<string, number>; valid_vote_count: number; minimum_participants: number; winner_element_id: string | null; missing_reviewer_ids: string[]; abstained_reviewer_ids: string[]; closure_reason: string | null } | null }
+export type RunResult = { id: string; config: RunConfig; status: string; reason: string; solutions: Output[]; reviews: Output[]; winner: Output | null; decision: { status: string; reason: string; counts: Record<string, number>; eligible_reviewer_ids: string[]; valid_vote_count: number; minimum_participants: number; winner_element_id: string | null; missing_reviewer_ids: string[]; abstained_reviewer_ids: string[]; closure_reason: string | null } | null }
 
 export function resizeAgents(agents: Agent[], count: number, kind: 'solution' | 'reviewer', models: Model[]): Agent[] {
   return Array.from({ length: count }, (_, index) => agents[index] ?? {
