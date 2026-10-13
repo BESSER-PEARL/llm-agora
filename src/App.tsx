@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Check, Clipboard, KeyRound, LoaderCircle, MessagesSquare, Moon, Play, ShieldCheck, Sun, X } from 'lucide-react'
-import { buildConfig, resizeAgents, type Agent, type Model, type Output, type Provider, type RunResult } from './run'
+import { buildConfig, resizeAgents, type Agent, type Model, type Output, type Provider, type RunResult, type Strategy } from './run'
 
 type Connection = { id: Provider; name: string; keyRequired: boolean }
 const initialProviders: Connection[] = [
@@ -27,6 +27,9 @@ function App() {
   const [models, setModels] = useState<Model[]>([])
   const [solutions, setSolutions] = useState<Agent[]>(() => resizeAgents([], 2, 'solution', []))
   const [reviewers, setReviewers] = useState<Agent[]>(() => resizeAgents([], 3, 'reviewer', []))
+  const [strategy, setStrategy] = useState<Strategy>('plurality')
+  const [threshold, setThreshold] = useState('50')
+  const [leaderId, setLeaderId] = useState('reviewer_1')
   const [providers, setProviders] = useState(initialProviders)
   const [credentials, setCredentials] = useState<Partial<Record<Provider, string>>>({})
   const [provider, setProvider] = useState<Provider>('openai')
@@ -106,7 +109,8 @@ function App() {
     setError('')
     if (!prompt.trim()) { setError('Enter a prompt.'); promptField.current?.focus(); return }
     let config
-    try { config = buildConfig(prompt, criteria, solutions, reviewers, models) }
+    try { config = buildConfig(prompt, criteria, solutions, reviewers, models, { strategy,
+      ratio: threshold.trim() ? Number(threshold) / 100 : NaN, leaderId }) }
     catch (failure) { setError((failure as Error).message); return }
     setBusy(true)
     setResult(null)
@@ -122,9 +126,10 @@ function App() {
 
   const connection = providers.find((item) => item.id === provider)
   const names = (id: string) => id.replace('solution_', 'Answer ').replace('reviewer_', 'Reviewer ')
-  const reason = result?.status === 'incomplete' ? 'Not every reviewer returned a valid choice.'
+  const reason = result?.status === 'incomplete' ? 'An eligible reviewer did not return a valid choice.'
     : result?.reason === 'tie' ? 'The highest vote count is tied.'
-    : result?.reason === 'insufficient_participation' ? 'Not every reviewer selected an answer.'
+    : result?.reason === 'insufficient_participation' ? 'Too few eligible reviewers selected an answer.'
+    : result?.reason === 'threshold_not_met' ? 'No answer met the required vote share.'
     : result?.status === 'failed' ? result.reason : ''
 
   const answer = (output: Output) => <article className="answer-item" key={output.id}>
@@ -159,12 +164,36 @@ function App() {
           <AgentGroup kind="solution" title="Solutions" agents={solutions} models={models} providers={providers}
             onCount={(count) => { changed(); setSolutions((current) => resizeAgents(current, count, 'solution', models)) }} onModel={changeModel} />
           <AgentGroup kind="reviewer" title="Reviewers" agents={reviewers} models={models} providers={providers}
-            onCount={(count) => { changed(); setReviewers((current) => resizeAgents(current, count, 'reviewer', models)) }} onModel={changeModel} />
+            onCount={(count) => { changed(); setReviewers((current) => resizeAgents(current, count, 'reviewer', models)); if (Number(leaderId.split('_')[1]) > count) setLeaderId('reviewer_1') }} onModel={changeModel} />
         </fieldset>
-        <div className="run-bar"><div className="rule-field"><span>Governance</span><strong>Most votes</strong>
+        <div className="run-bar"><div className="governance-fields">
+          <div className="rule-field"><label htmlFor="governance">Governance</label>
+            <select id="governance" disabled={busy} value={strategy} onChange={event => { setStrategy(event.target.value as Strategy); changed() }} aria-describedby="policy-help">
+              <option value="plurality">Most votes (plurality)</option>
+              <option value="majority">Majority</option>
+              <option value="absolute_majority">Absolute majority</option>
+              <option value="leader_driven">Leader-driven</option>
+            </select>
+          </div>
+          {(strategy === 'majority' || strategy === 'absolute_majority') && <div className="rule-field">
+            <label htmlFor="threshold">Threshold (%)</label><input id="threshold" type="number" min="0" max="100" step="any" disabled={busy} value={threshold}
+              onChange={event => { setThreshold(event.target.value); changed() }} />
+          </div>}
+          {strategy === 'leader_driven' && <div className="rule-field"><label htmlFor="leader">Leader</label>
+            <select id="leader" value={leaderId} disabled={busy} onChange={event => { setLeaderId(event.target.value); changed() }}>
+              {reviewers.map((agent, index) => <option key={agent.id} value={agent.id}>Reviewer {index + 1}</option>)}
+            </select>
+          </div>}
         </div><button className="primary-button" type="submit" disabled={busy}>
           {busy ? <LoaderCircle className="spin" size={17} /> : <Play size={16} />} {busy ? 'Running' : 'Run'}
         </button></div>
+        <p id="policy-help" className="policy-help">{strategy === 'plurality'
+          ? 'The answer with the most votes wins, even with less than half of the votes. Every reviewer must choose an answer. A tie means no winner.'
+          : strategy === 'majority'
+          ? 'The answer with the most votes must exceed the threshold among reviewers who choose an answer. Abstentions are excluded. Ties have no winner.'
+          : strategy === 'absolute_majority'
+          ? 'The answer with the most votes must exceed the threshold among all reviewers, including those who abstain. Ties have no winner.'
+          : 'The selected leader chooses the winning answer. Other reviews are advisory. Without a valid choice from the leader, no winner is selected.'}</p>
         {busy && <p className="run-status" role="status">Generating answers and reviewer choices...</p>}
         {error && <p className="error-text" role="alert">{error}</p>}
       </form>
@@ -196,8 +225,8 @@ function App() {
             <p>{review.rationale ?? review.error}</p></article>)}</div>}
         </div>
         {result.decision && <details className="decision-details"><summary>Decision details</summary>
-          <div className="decision-summary"><span>{result.decision.valid_vote_count} / {result.decision.minimum_participants} valid reviewer votes</span>
-            <span>{result.decision.closure_reason === 'all_responses' ? 'All reviewers responded' : 'Incomplete ballot'}</span></div>
+          <div className="decision-summary"><span>{result.decision.valid_vote_count} valid choices / minimum {result.decision.minimum_participants}</span>
+            <span>{result.decision.closure_reason === 'all_responses' ? 'All eligible reviewers responded' : 'Incomplete ballot'}</span></div>
           <table><thead><tr><th>Answer</th><th>Votes</th></tr></thead><tbody>
             {Object.entries(result.decision.counts).map(([id, count]) => <tr key={id}><td>{names(id)}</td><td>{count}</td></tr>)}
           </tbody></table>

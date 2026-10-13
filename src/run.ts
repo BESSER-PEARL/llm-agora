@@ -2,7 +2,9 @@ export type Provider = 'openai' | 'anthropic' | 'ollama' | 'litellm'
 export type Model = { id: string; provider: Provider; model: string; name: string }
 export type Agent = { id: string; modelId: string }
 export type AgentConfig = { id: string; provider: Provider; model: string }
-export type RunConfig = { schemaVersion: '1.0'; prompt: string; criteria: string; solutions: AgentConfig[]; reviewers: AgentConfig[]; strategy: 'plurality' }
+export type Strategy = 'plurality' | 'majority' | 'absolute_majority' | 'leader_driven'
+export type Governance = { strategy: Strategy; ratio?: number; leaderId?: string }
+export type RunConfig = { schemaVersion: '1.0'; prompt: string; criteria: string; solutions: AgentConfig[]; reviewers: AgentConfig[]; strategy: Strategy; ratio?: number; leaderId?: string }
 export type Output = { id: string; provider: Provider; model: string; status: string; text?: string; error?: string; candidateId?: string | null; rationale?: string }
 export type RunResult = { id: string; config: RunConfig; status: string; reason: string; solutions: Output[]; reviews: Output[]; winner: Output | null; decision: { status: string; reason: string; counts: Record<string, number>; valid_vote_count: number; minimum_participants: number; winner_element_id: string | null; missing_reviewer_ids: string[]; abstained_reviewer_ids: string[]; closure_reason: string | null } | null }
 
@@ -12,13 +14,23 @@ export function resizeAgents(agents: Agent[], count: number, kind: 'solution' | 
   })
 }
 
-export function buildConfig(prompt: string, criteria: string, solutions: Agent[], reviewers: Agent[], models: Model[]): RunConfig {
+export function buildConfig(prompt: string, criteria: string, solutions: Agent[], reviewers: Agent[], models: Model[], governance: Governance = { strategy: 'plurality' }): RunConfig {
   if (!prompt.trim()) throw new Error('Enter a prompt.')
   const resolve = (agents: Agent[]) => agents.map((agent) => {
     const model = models.find((item) => item.id === agent.modelId)
     if (!model) throw new Error('Choose a connected model for every agent.')
     return { id: agent.id, provider: model.provider, model: model.model }
   })
+  const policy: Governance = { strategy: governance.strategy }
+  if (governance.strategy === 'majority' || governance.strategy === 'absolute_majority') {
+    const ratio = governance.ratio ?? 0.5
+    if (!Number.isFinite(ratio) || ratio < 0 || ratio > 1) throw new Error('Enter a threshold from 0 to 100%.')
+    policy.ratio = ratio
+  }
+  if (governance.strategy === 'leader_driven') {
+    if (!reviewers.some(agent => agent.id === governance.leaderId)) throw new Error('Select an eligible reviewer as leader.')
+    policy.leaderId = governance.leaderId
+  }
   return { schemaVersion: '1.0', prompt: prompt.trim(), criteria: criteria.trim(),
-    solutions: resolve(solutions), reviewers: resolve(reviewers), strategy: 'plurality' }
+    solutions: resolve(solutions), reviewers: resolve(reviewers), ...policy }
 }

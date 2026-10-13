@@ -22,9 +22,10 @@ async def execute_run(request: RunRequest) -> dict:
     from governance.engine.choice_voting import ChoiceAbstention, ChoiceVote
     config = request.config
     run_id = str(uuid4())
+    eligible = {config.leaderId} if config.strategy == "leader_driven" else {agent.id for agent in config.reviewers}
     # Validate engine compatibility before starting billable provider calls.
     open_ballot(compile_config(config), {agent.id for agent in config.solutions},
-                {agent.id for agent in config.reviewers}, run_id)
+                eligible, run_id, config.strategy)
     keys = {provider: value.get_secret_value() for provider, value in request.credentials.items()}
     for provider in {agent.provider for agent in config.solutions + config.reviewers}:
         providers.validate_credentials(provider, keys.get(provider, ""))
@@ -50,7 +51,7 @@ async def execute_run(request: RunRequest) -> dict:
                     "solutions": solutions, "reviews": [], "decision": None, "winner": None}
         dsl = compile_config(config, [item["id"] for item in candidates])
         ballot = open_ballot(dsl, {item["id"] for item in candidates},
-                             {agent.id for agent in config.reviewers}, run_id)
+                             eligible, run_id, config.strategy)
         review_input = json.dumps({"question": config.prompt, "criteria": config.criteria or DEFAULT_CRITERIA,
                                   "candidates": candidates}, ensure_ascii=False)
         instructions = ("Evaluate the supplied candidate answers against the question and criteria. "
@@ -75,7 +76,7 @@ async def execute_run(request: RunRequest) -> dict:
                     reviewed.update(status="invalid", error="Reviewer returned an invalid choice", candidateId=None)
             else:
                 reviewed["candidateId"] = None
-            if choice is not None:
+            if choice is not None and item["id"] in ballot.reviewer_ids:
                 now = datetime.now(timezone.utc)
                 if choice.candidateId is not None:
                     ballot.cast(ChoiceVote(item["id"], choice.candidateId, now, choice.rationale))

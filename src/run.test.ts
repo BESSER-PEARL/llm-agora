@@ -25,3 +25,18 @@ describe('run configuration', () => {
     expect(() => buildConfig('Question', '', solutions, reviewers, [])).toThrow('connected model')
   })
 })
+
+it('omits irrelevant controls when switching governance policies', () => {
+  const solutions = resizeAgents([], 2, 'solution', models)
+  const reviewers = resizeAgents([], 2, 'reviewer', models)
+  const config = (strategy: 'plurality' | 'majority' | 'absolute_majority' | 'leader_driven') =>
+    buildConfig('Question', '', solutions, reviewers, models, { strategy, ratio: 0.7, leaderId: 'reviewer_2' })
+  expect(config('plurality')).not.toHaveProperty('ratio')
+  expect(config('plurality')).not.toHaveProperty('leaderId')
+  expect(config('majority').ratio).toBe(0.7)
+  expect(config('absolute_majority')).not.toHaveProperty('leaderId')
+  expect(config('leader_driven').leaderId).toBe('reviewer_2')
+  expect(config('leader_driven')).not.toHaveProperty('ratio')
+  expect(() => buildConfig('Q','',solutions,reviewers,models,{strategy:'majority',ratio:NaN})).toThrow('threshold')
+  expect(() => buildConfig('Q','',solutions,reviewers,models,{strategy:'leader_driven',leaderId:'reviewer_5'})).toThrow('leader')
+})

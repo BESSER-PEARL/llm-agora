@@ -12,7 +12,7 @@ def engine_status() -> dict:
     except (ImportError, PackageNotFoundError):
         return {"available": False, "version": None}
 
-def open_ballot(dsl: str, candidate_ids: set[str], reviewer_ids: set[str], run_id: str):
+def open_ballot(dsl: str, candidate_ids: set[str], reviewer_ids: set[str], run_id: str, strategy: str = "plurality"):
     from governance.engine.choice_voting import ChoiceBallot
     from governance.engine.parsing import parse_text
 
@@ -30,7 +30,8 @@ def open_ballot(dsl: str, candidate_ids: set[str], reviewer_ids: set[str], run_i
     policies = list(parse_text(dsl))
     if len(policies) != 1:
         raise ValueError("Expected one decision policy")
-    ballot = ChoiceBallot.from_policy(policies[0], opened_at=datetime.now(timezone.utc), ballot_id=run_id)
+    ballot = ChoiceBallot.from_policy(policies[0], opened_at=datetime.now(timezone.utc), ballot_id=run_id,
+                                     selection_rule="plurality" if strategy == "plurality" else "policy")
     if set(ballot.element_ids) != candidate_ids or set(ballot.reviewer_ids) != reviewer_ids:
         raise ValueError("Policy candidates or reviewers differ from the run")
     return ballot

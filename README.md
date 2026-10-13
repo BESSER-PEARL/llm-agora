@@ -13,7 +13,7 @@ python -m pip install -r services\orchestrator\requirements.txt
 npm install
 ```
 
-The supplied `environment.yml` is an alternative Conda environment. The requirements install the bundled `packages/besser_governance_engine-1.1.0.dev0-py3-none-any.whl`. It contains the authorized local engine change; version 1.0.0 on PyPI does not have the choice-ballot API. No sibling checkout or `PYTHONPATH` is required.
+The supplied `environment.yml` is an alternative Conda environment. The requirements install the bundled `packages/besser_governance_engine-1.1.0.dev1-py3-none-any.whl`. It contains the authorized local engine change; version 1.0.0 on PyPI does not have the choice-ballot API. No sibling checkout or `PYTHONPATH` is required.
 
 Start the API and website in separate terminals:
 
@@ -32,7 +32,7 @@ Open the address printed by Vite, normally [http://127.0.0.1:5173/](http://127.0
 1. Open **Connections**, select a provider, and load its available models.
 2. Enter a prompt and, optionally, review criteria.
 3. Choose 2-5 solution agents and 1-5 reviewers, with a model for each.
-4. Click **Run**. View the selected answer, all answers, and reviewer choices.
+4. Choose governance and its threshold or leader, then click **Run**. View the selected answer, all answers, and reviewer choices.
 
 The sun/moon button switches between light and dark mode. On your first visit the app follows your system appearance; an explicit choice is remembered locally. BESSER branding and the Sora font are served with the app, without external font requests.
 
@@ -42,11 +42,18 @@ API keys live in browser memory, are passed to the local backend for each reques
 
 ## V1 boundary
 
-**Most votes** is unweighted plurality: the unique highest count wins, even below 50%. The engine, not the browser or orchestrator, counts votes and selects the answer. Ties have no winner. Every reviewer must select a valid answer; explicit abstentions do not satisfy the quorum. Failed or malformed reviews remain missing and produce an incomplete run.
+The engine owns all counting and winner selection. The dropdown offers:
+
+- **Most votes (plurality)**: the unique highest count wins, even below 50%. Every reviewer must make a valid choice; abstentions do not satisfy its full quorum. This remains an explicitly named engine extension, not a rename to Majority.
+- **Majority** (`MajorityPolicy`): the unique highest count must exceed the selected ratio of valid choices. Abstentions do not enter the denominator. The default threshold is 50%.
+- **Absolute majority** (`AbsoluteMajorityPolicy`): the unique highest count must exceed the selected ratio of all eligible reviewers, including abstentions. The default threshold is 50%.
+- **Leader-driven** (`LeaderDrivenPolicy`): only the selected reviewer is a policy participant; their choice wins. All other reviewers still review independently and their reviews are advisory. A missing/invalid leader choice produces an incomplete ballot; abstaining produces no winner. No fallback is used.
+
+Thresholds accept 0-100%. A tie never selects a winner, including at low thresholds. Exactly meeting a threshold fails, except unanimity also passes at 100%, matching the Boolean engine's boundary convention. Threshold policies require at least one valid choice. Failed or malformed eligible reviews remain missing and keep the ballot pending until its deadline; the app reports an incomplete run rather than waiting a day.
 
 Only successful solution answers enter the ballot; at least two are required. Reviewers receive candidate IDs and original text, not provider identities or other reviewers' choices. The selected text is returned unchanged, not synthesized.
 
-This is a single-request, in-memory workflow. There is no durable history, job queue, automatic retry, browsing/URL-verification tool, or resumed ballot. The engine supports deadlines, but this app does not wait a day for missing reviewers: it reports the ballot as pending and the run as incomplete. Consensus/fallback, weighted choice, and leader-driven choice are deferred rather than displayed as working options.
+This is a single-request, in-memory workflow. There is no durable history, job queue, automatic retry, browsing/URL-verification tool, or resumed ballot. The engine supports deadlines, but this app does not wait a day for missing reviewers: it reports the ballot as pending and the run as incomplete. Iterative consensus, fallback, and weighted choice remain out of scope. Agent weighting differs from declared vote value in the Boolean engine, so no generic weight control is exposed. See `.claude/governance-options-2026-10-09.md` for the contract audit and explicit choice extensions.
 
 ## Verify
 

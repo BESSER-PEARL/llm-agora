@@ -18,7 +18,9 @@ class RunConfig(BaseModel):
     criteria: str = Field(default="", max_length=4000)
     solutions: list[AgentConfig] = Field(min_length=2, max_length=5)
     reviewers: list[AgentConfig] = Field(min_length=1, max_length=5)
-    strategy: Literal["plurality"] = "plurality"
+    strategy: Literal["plurality", "majority", "absolute_majority", "leader_driven"] = "plurality"
+    ratio: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False, strict=True)
+    leaderId: str | None = None
 
     @field_validator("prompt", "criteria")
     @classmethod
@@ -32,6 +34,18 @@ class RunConfig(BaseModel):
         for kind, group in (("solution", self.solutions), ("reviewer", self.reviewers)):
             if [agent.id for agent in group] != [f"{kind}_{index + 1}" for index in range(len(group))]:
                 raise ValueError(f"Invalid {kind} IDs")
+        if self.strategy in ("majority", "absolute_majority"):
+            if self.ratio is None:
+                self.ratio = 0.5
+            if self.leaderId is not None:
+                raise ValueError("Leader is only valid for leader-driven governance")
+        elif self.ratio is not None:
+            raise ValueError("Ratio is only valid for majority governance")
+        if self.strategy == "leader_driven":
+            if self.leaderId not in {agent.id for agent in self.reviewers}:
+                raise ValueError("Select an eligible reviewer as leader")
+        elif self.leaderId is not None:
+            raise ValueError("Leader is only valid for leader-driven governance")
         return self
 
 class RunRequest(BaseModel):

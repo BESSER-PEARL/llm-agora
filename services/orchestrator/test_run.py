@@ -162,3 +162,64 @@ def test_malformed_provider_responses_are_safe_errors(data):
     with pytest.raises(providers.ProviderError):
         asyncio.run(run())
 
+
+@pytest.mark.parametrize('strategy,ratio,choices,winner,reason', [
+    ('majority',0.5,['solution_1','solution_1','solution_2','solution_3'],None,'threshold_not_met'),
+    ('majority',0.49,['solution_1','solution_1','solution_2','solution_3'],'solution_1','threshold_met'),
+    ('majority',1,['solution_1']*4,'solution_1','threshold_met'),
+    ('majority',0.5,['solution_1','solution_1',None,None],'solution_1','threshold_met'),
+    ('absolute_majority',0.5,['solution_1','solution_1',None,None],None,'threshold_not_met'),
+    ('absolute_majority',0.5,['solution_1']*3+[None],'solution_1','threshold_met'),
+    ('majority',0,['solution_1','solution_1','solution_2','solution_2'],None,'tie'),
+])
+def test_threshold_policies_through_the_packaged_engine(monkeypatch,strategy,ratio,choices,winner,reason):
+    fake_run(monkeypatch,[choice(c) for c in choices])
+    body=payload(); body['config'].update(strategy=strategy,ratio=ratio)
+    response=client.post('/api/runs',json=body)
+    assert response.status_code==200,response.text
+    result=response.json()
+    assert result['decision']['winner_element_id']==winner
+    assert result['reason']==reason
+    if winner: assert result['winner']['text']==f"Original answer from solution-{winner[-1]}"
+
+
+def test_leader_overrides_advisory_reviews_without_exposing_identity(monkeypatch):
+    observed=fake_run(monkeypatch,[choice('solution_1'),choice('solution_2'),choice('solution_1')])
+    body=payload(2,3); body['config'].update(strategy='leader_driven',leaderId='reviewer_2')
+    result=client.post('/api/runs',json=body).json()
+    assert result['winner']['id']=='solution_2'
+    assert result['decision']['eligible_reviewer_ids']==['reviewer_2']
+    assert len(result['reviews'])==3
+    assert all('leader' not in prompt.lower() for model,prompt,_ in observed if model.startswith('reviewer'))
+
+@pytest.mark.parametrize('leader_response',[choice(None),'bad JSON'])
+def test_leader_abstention_or_failure_never_uses_advisory_votes(monkeypatch,leader_response):
+    fake_run(monkeypatch,[choice('solution_1'),leader_response])
+    body=payload(2,2); body['config'].update(strategy='leader_driven',leaderId='reviewer_2')
+    result=client.post('/api/runs',json=body).json()
+    assert result['winner'] is None
+    assert result['status']==('no_decision' if isinstance(leader_response,dict) else 'incomplete')
+
+@pytest.mark.parametrize('changes',[
+    {'strategy':'majority','ratio':-0.01}, {'strategy':'majority','ratio':1.01},
+    {'strategy':'majority','ratio':True}, {'strategy':'plurality','ratio':0.5},
+    {'strategy':'majority','leaderId':'reviewer_1'}, {'strategy':'leader_driven'},
+    {'strategy':'leader_driven','leaderId':'solution_1'}, {'strategy':'leader_driven','leaderId':'reviewer_5'},
+    {'strategy':'leader_driven','leaderId':'reviewer_1','ratio':0.5},
+])
+def test_policy_parameters_rejected_before_model_calls(monkeypatch,changes):
+    complete=AsyncMock(); monkeypatch.setattr(providers,'complete',complete)
+    body=payload(); body['config'].update(changes)
+    response=client.post('/api/runs',json=body)
+    assert response.status_code==422
+    assert 'sk-test-private' not in response.text
+    complete.assert_not_called()
+
+@pytest.mark.parametrize('strategy',['majority','absolute_majority'])
+def test_threshold_policies_keep_invalid_reviews_missing(monkeypatch,strategy):
+    fake_run(monkeypatch,[choice('solution_1'),'invalid'])
+    body=payload(2,2); body['config']['strategy']=strategy
+    result=client.post('/api/runs',json=body).json()
+    assert result['status']=='incomplete'
+    assert result['winner'] is None
+    assert result['decision']['missing_reviewer_ids']==['reviewer_2']
