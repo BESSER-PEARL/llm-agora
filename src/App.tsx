@@ -3,36 +3,27 @@ import { Check, Clipboard, KeyRound, LoaderCircle, MessagesSquare, Moon, Play, S
 import { buildConfig, resizeAgents, type Agent, type Model, type Output, type Provider, type RunResult, type Strategy } from './run'
 import WinnerPage from './WinnerPage'
 import { outputName } from './result'
-
-type Connection = { id: Provider; name: string; keyRequired: boolean }
-const initialProviders: Connection[] = [
-  { id: 'openai', name: 'OpenAI', keyRequired: true },
-  { id: 'anthropic', name: 'Anthropic', keyRequired: true },
-  { id: 'ollama', name: 'Ollama (local)', keyRequired: false },
-  { id: 'litellm', name: 'LiteLLM', keyRequired: false },
-]
+import { createApiClient, initialProviders, offlineProviders, type Connection } from './api'
+import { defaultOfflineScenario, offlineEnabled, offlineModels, offlineScenarios, type OfflineScenario } from './offline'
 const defaultCriteria = 'Choose the answer that best addresses the question. Assess accuracy, feasibility, relevant detail, and uncertainty. Explain your choice.'
-
-async function api(path: string, body?: unknown) {
-  const response = await fetch(path, body === undefined ? undefined : {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  })
-  const data = await response.json().catch(() => null)
-  if (!response.ok || data === null) throw new Error(data?.detail ?? 'The local API is unavailable.')
-  return data
-}
+const presetAgents = (agents: OfflineScenario['config']['solutions']): Agent[] => agents.map(({ id, provider, model }) => ({ id, modelId: `${provider}:${model}` }))
+const presetModels = () => structuredClone(offlineModels.filter(model => model.provider === 'openai'))
 
 function App() {
+  const [offline] = useState(() => offlineEnabled(window.location.search))
+  const [scenario, setScenario] = useState(defaultOfflineScenario)
+  const scenarioRef = useRef(scenario)
+  const [api] = useState(() => createApiClient(offline, () => scenarioRef.current))
   const [theme, setTheme] = useState<'light' | 'dark'>(() => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
-  const [prompt, setPrompt] = useState('')
-  const [criteria, setCriteria] = useState('')
-  const [models, setModels] = useState<Model[]>([])
-  const [solutions, setSolutions] = useState<Agent[]>(() => resizeAgents([], 2, 'solution', []))
-  const [reviewers, setReviewers] = useState<Agent[]>(() => resizeAgents([], 3, 'reviewer', []))
+  const [prompt, setPrompt] = useState(offline ? scenario.config.prompt : '')
+  const [criteria, setCriteria] = useState(offline ? scenario.config.criteria : '')
+  const [models, setModels] = useState<Model[]>(() => offline ? presetModels() : [])
+  const [solutions, setSolutions] = useState<Agent[]>(() => offline ? presetAgents(scenario.config.solutions) : resizeAgents([], 2, 'solution', []))
+  const [reviewers, setReviewers] = useState<Agent[]>(() => offline ? presetAgents(scenario.config.reviewers) : resizeAgents([], 3, 'reviewer', []))
   const [strategy, setStrategy] = useState<Strategy>('plurality')
   const [threshold, setThreshold] = useState('50')
   const [leaderId, setLeaderId] = useState('reviewer_1')
-  const [providers, setProviders] = useState(initialProviders)
+  const [providers, setProviders] = useState(offline ? offlineProviders : initialProviders)
   const [credentials, setCredentials] = useState<Partial<Record<Provider, string>>>({})
   const [provider, setProvider] = useState<Provider>('openai')
   const [key, setKey] = useState('')
@@ -49,8 +40,8 @@ function App() {
   const promptField = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
-    api('/api/health').then((data) => setProviders(data.providers)).catch(() => {})
-  }, [])
+    api.health().then((data) => setProviders(data.providers)).catch(() => {})
+  }, [api])
 
   useEffect(() => {
     const syncPage = () => {
@@ -93,6 +84,21 @@ function App() {
     setPage('result')
   }
   function backToSetup() { window.location.hash = ''; setPage('setup') }
+  function loadScenario(next: OfflineScenario) {
+    scenarioRef.current = next
+    setScenario(next)
+    setPrompt(next.config.prompt)
+    setCriteria(next.config.criteria)
+    setSolutions(presetAgents(next.config.solutions))
+    setReviewers(presetAgents(next.config.reviewers))
+    setModels(next.connectionError ? [] : presetModels())
+    setCredentials({})
+    setConnectionError(''); setKey(''); setCopied(''); setTab('outcome')
+    setStrategy(next.config.strategy)
+    setThreshold(String((next.config.ratio ?? 0.5) * 100))
+    setLeaderId(next.config.leaderId ?? 'reviewer_1')
+    changed()
+  }
   function changeModel(kind: 'solution' | 'reviewer', id: string, modelId: string) {
     changed()
     const update = (agents: Agent[]) => agents.map((agent) => agent.id === id ? { ...agent, modelId } : agent)
@@ -105,11 +111,11 @@ function App() {
     setConnecting(true)
     setConnectionError('')
     try {
-      const data = await api('/api/models', { provider, key })
+      const data = await api.models(provider, key)
       if (!data.models.length) throw new Error('No available text models were found.')
       const nextModels = [...models.filter((model) => model.provider !== provider), ...data.models] as Model[]
       setModels(nextModels)
-      setCredentials((current) => ({ ...current, [provider]: key }))
+      if (!offline) setCredentials((current) => ({ ...current, [provider]: key }))
       const fill = (agents: Agent[]) => agents.map((agent, index) => ({
         ...agent, modelId: nextModels.some((model) => model.id === agent.modelId)
           ? agent.modelId : nextModels[index % nextModels.length].id,
@@ -146,7 +152,7 @@ function App() {
     setBusy(true)
     setResult(null)
     try {
-      const completed = await api('/api/runs', { config, credentials }) as RunResult
+      const completed = await api.run(config, credentials)
       setResult(completed)
       if (completed.winner) showResult()
       else setTab('outcome')
@@ -186,6 +192,18 @@ function App() {
         {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
       </button></div>
     </header>
+    {offline && <section className="offline-banner" aria-label="Offline demo mode">
+      <div className="offline-heading"><strong>Offline demo · Artificial results</strong><a href={window.location.pathname}>Exit demo</a></div>
+      <p>No backend or provider calls. Authored fixtures only; no credentials needed.</p>
+      <div className="offline-controls"><label htmlFor="offline-scenario">Scenario</label>
+        <select id="offline-scenario" value={scenario.id} disabled={busy || connecting} aria-describedby="offline-description"
+          onChange={event => loadScenario(offlineScenarios.find(item => item.id === event.target.value)!)}>
+          {offlineScenarios.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+        </select>
+        <button type="button" className="plain-button" disabled={busy || connecting} onClick={() => loadScenario(scenario)}>Reload preset</button>
+      </div>
+      <p id="offline-description">{scenario.description} Edited setups must match the preset.</p>
+    </section>}
     <p className="sr-only" role="status">{result?.winner ? `Run complete. ${names(result.winner.id)} selected.` : ''}</p>
     <main>
       {page === 'result' && result?.winner ? <WinnerPage result={result} providers={providers} onBack={backToSetup} /> : <>
@@ -282,8 +300,10 @@ function App() {
           <button type="button" className="icon-button" title={`Disconnect ${item.name}`} aria-label={`Disconnect ${item.name}`} disabled={connecting} onClick={() => disconnect(item.id)}><X size={16} /></button></div>)}
       <form onSubmit={connect}><label htmlFor="provider">Provider</label><select id="provider" disabled={connecting} value={provider} onChange={(event) => { setProvider(event.target.value as Provider); setKey(''); setConnectionError('') }}>
         {providers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
-        <label htmlFor="provider-key">API key {connection?.keyRequired ? '' : '(optional)'}</label>
-        <input id="provider-key" type="password" autoComplete="off" disabled={connecting} value={key} onChange={(event) => setKey(event.target.value)} />
+        {offline ? <p className="policy-help">Demo connection: loads local model fixtures. No API key required.</p> : <>
+          <label htmlFor="provider-key">API key {connection?.keyRequired ? '' : '(optional)'}</label>
+          <input id="provider-key" type="password" autoComplete="off" disabled={connecting} value={key} onChange={(event) => setKey(event.target.value)} />
+        </>}
         {connectionError && <p className="error-text" role="alert">{connectionError}</p>}
         <button type="submit" className="primary-button" disabled={connecting}>{connecting && <LoaderCircle className="spin" size={16} />}{connecting ? 'Connecting' : 'Load models'}</button>
       </form>

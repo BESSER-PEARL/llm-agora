@@ -180,6 +180,15 @@ th { color: var(--muted); font-weight: 500; }
 .prompt-context p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; font-size: 13px; }
 .prompt-context .context-note { color: var(--muted); }
 .previous-result { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }
+.offline-banner { margin-top: 20px; padding: 14px 16px; border: 1px solid var(--warning-text); border-radius: 6px; background: var(--warning-bg); color: var(--warning-text); font-size: 12px; }
+.offline-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.offline-heading strong { font-size: 13px; }
+.offline-heading a { color: inherit; padding: 8px 0; }
+.offline-banner p { margin: 4px 0 10px; line-height: 1.6; }
+.offline-banner p:last-child { margin: 10px 0 0; }
+.offline-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.offline-controls select { flex: 1 1 220px; width: 100%; }
+.offline-controls .plain-button { flex-shrink: 0; }
 @media (max-width: 680px) {
   .winner-heading h2 { font-size: 22px; }
   .winning-answer { padding: 18px; }
