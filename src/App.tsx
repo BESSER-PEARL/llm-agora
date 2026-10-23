@@ -40,8 +40,10 @@ function App() {
   const promptField = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
-    api.health().then((data) => setProviders(data.providers)).catch(() => {})
-  }, [api])
+    api.health().then((data) => setProviders(data.providers)).catch(failure => {
+      if (offline) setError(`Engine demo unavailable: ${failure instanceof Error ? failure.message : 'Start the local Python API.'}`)
+    })
+  }, [api, offline])
 
   useEffect(() => {
     const syncPage = () => {
@@ -193,8 +195,9 @@ function App() {
       </button></div>
     </header>
     {offline && <section className="offline-banner" aria-label="Offline demo mode">
-      <div className="offline-heading"><strong>Offline demo · Artificial results</strong><a href={window.location.pathname}>Exit demo</a></div>
-      <p>No backend or provider calls. Authored fixtures only; no credentials needed.</p>
+      <div className="offline-heading"><strong>Offline demo · Real governance engine</strong><a href={window.location.pathname}>Exit demo</a></div>
+      <p>Artificial answers and reviewer choices; the local engine calculates the outcome. Requires the Python API. No LLM calls or API keys.</p>
+      {result?.execution && <p>Engine {result.execution.engineVersion ?? 'version unavailable'} · Scenario: {scenario.label}</p>}
       <div className="offline-controls"><label htmlFor="offline-scenario">Scenario</label>
         <select id="offline-scenario" value={scenario.id} disabled={busy || connecting} aria-describedby="offline-description"
           onChange={event => loadScenario(offlineScenarios.find(item => item.id === event.target.value)!)}>
@@ -250,7 +253,7 @@ function App() {
           : strategy === 'absolute_majority'
           ? 'The answer with the most votes must exceed the threshold among all reviewers, including those who abstain. Ties have no winner.'
           : 'The selected leader chooses the winning answer. Other reviews are advisory. Without a valid choice from the leader, no winner is selected.'}</p>
-        {busy && <p className="run-status" role="status">Generating answers and reviewer choices...</p>}
+        {busy && <p className="run-status" role="status">{offline ? 'Evaluating artificial responses with the governance engine...' : 'Generating answers and reviewer choices...'}</p>}
         {error && <p className="error-text" role="alert">{error}</p>}
       </form>
       {result?.winner && <div className="previous-result"><span>An answer was selected for this setup.</span>

@@ -5,95 +5,77 @@ import { buildConfig } from './run'
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 const find = (id: string) => offlineScenarios.find(item => item.id === id)!
+const backendResult = () => ({ id: 'actual-backend-run', config: defaultOfflineScenario.config,
+  status: 'no_decision', reason: 'engine-test-marker', solutions: [], reviews: [], winner: null, decision: null,
+  execution: { mode: 'demo', scenarioId: 'plurality', engineVersion: 'test-engine' } })
 
-describe('authored offline fixtures', () => {
-  it.each(offlineScenarios)('$id has matching identities, choices, counts and outcome', scenario => {
-    const { config, result } = scenario
-    // The same setup builder used by the UI reproduces each fixture exactly.
+describe('artificial demo inputs', () => {
+  it.each(offlineScenarios)('$id has a setup matching the UI and no authored outcome', scenario => {
+    const { config } = scenario
     const agents = (items: typeof config.solutions) => items.map(item => ({ id: item.id, modelId: `${item.provider}:${item.model}` }))
     expect(buildConfig(config.prompt, config.criteria, agents(config.solutions), agents(config.reviewers), offlineModels,
       { strategy: config.strategy, ratio: config.ratio ?? undefined, leaderId: config.leaderId ?? undefined })).toEqual(config)
-    if (!result) { expect(scenario.requestError).toBeTruthy(); return }
-    expect(result.config).toEqual(config)
-    expect(result.solutions.map(({ id, provider, model }) => ({ id, provider, model }))).toEqual(config.solutions)
-    for (const review of result.reviews) expect(config.reviewers).toContainEqual({ id: review.id, provider: review.provider, model: review.model })
-    const ballot = result.decision
-    if (!ballot) {
-      expect(result.solutions.filter(item => item.status === 'completed')).toHaveLength(1)
-      expect(result.reviews).toEqual([]); expect(result.winner).toBeNull()
-      return
-    }
-    const successful = result.solutions.filter(item => item.status === 'completed').map(item => item.id)
-    expect(Object.keys(ballot.counts)).toEqual(successful)
-    const eligibleReviews = result.reviews.filter(item => ballot.eligible_reviewer_ids.includes(item.id))
-    // Consistency checks only: the production transport never counts or selects.
-    for (const candidate of successful) expect(ballot.counts[candidate]).toBe(eligibleReviews.filter(item => item.status === 'voted' && item.candidateId === candidate).length)
-    expect(ballot.valid_vote_count).toBe(eligibleReviews.filter(item => item.status === 'voted').length)
-    expect(ballot.abstained_reviewer_ids).toEqual(eligibleReviews.filter(item => item.status === 'abstained').map(item => item.id))
-    expect(ballot.missing_reviewer_ids).toEqual(eligibleReviews.filter(item => ['invalid', 'failed'].includes(item.status)).map(item => item.id))
-    for (const review of eligibleReviews.filter(item => item.status === 'voted')) expect(successful).toContain(review.candidateId)
-    expect(result.winner?.id ?? null).toBe(ballot.winner_element_id)
-    if (result.winner) expect(result.winner).toEqual(result.solutions.find(item => item.id === result.winner!.id))
-    if (config.strategy === 'plurality') expect(ballot.minimum_participants).toBe(config.reviewers.length)
-    if (config.strategy === 'leader_driven') expect(ballot.eligible_reviewer_ids).toEqual([config.leaderId])
+    expect(scenario).not.toHaveProperty('result')
+    expect(scenario).not.toHaveProperty('decision')
+    expect(scenario).not.toHaveProperty('winner')
   })
 
-  it('keeps explicit policy boundary outcomes, eligibility and missing reviews', () => {
-    expect(find('plurality').result!.decision!.counts.solution_2).toBe(2)
-    expect(find('plurality').result!.decision!.valid_vote_count).toBe(5)
-    expect(find('majority').result!.winner!.id).toBe('solution_2')
-    expect(find('absolute-boundary').result!.winner).toBeNull()
-    expect(find('majority-boundary').result!.reason).toBe('threshold_not_met')
-    for (const id of ['unanimity', 'absolute-unanimity']) {
-      expect(find(id).config.ratio).toBe(1); expect(find(id).result!.winner!.id).toBe('solution_2')
-    }
-    expect(find('leader').result!.decision!.valid_vote_count).toBe(1)
-    expect(find('leader-missing').result!.winner).toBeNull()
-    expect(find('tie').result!.reason).toBe('tie')
-    expect(find('participation').result!.reason).toBe('insufficient_participation')
-    expect(find('missing').result!.decision!.missing_reviewer_ids).toEqual(['reviewer_3', 'reviewer_4'])
-    expect(find('missing').result!.decision!.abstained_reviewer_ids).toEqual(['reviewer_5'])
-    expect(find('missing').result!.status).toBe('incomplete')
-  })
-})
-
-describe('isolated frontend transport', () => {
   it('requires the exact explicit query opt-in', () => {
     for (const search of ['', '?offline=0', '?offline=true', '?demo=1']) expect(offlineEnabled(search)).toBe(false)
     expect(offlineEnabled('?offline=1')).toBe(true)
     expect(offlineEnabled('?other=x&offline=1')).toBe(true)
   })
+})
 
-  it('serves health, every provider, every scenario and errors with zero fetch calls', async () => {
-    vi.useFakeTimers()
-    const fetch = vi.fn(() => { throw new Error('Network must never be used') })
+describe('engine-backed demo transport', () => {
+  it('checks the real API and engine while keeping demo connections credential-free', async () => {
+    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ providers: initialProviders,
+      engine: { available: true, version: '1.1.0.dev1' } }) })
+    vi.stubGlobal('fetch', fetch)
+    const health = await createApiClient(true).health()
+    expect(fetch.mock.calls[0][0]).toBe('/api/health')
+    expect(health.engine?.available).toBe(true)
+    expect(health.providers.every(item => !item.keyRequired && item.name.includes('Demo'))).toBe(true)
+    fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ providers: initialProviders, engine: { available: false, version: null } }) })
+    await expect(createApiClient(true).health()).rejects.toThrow('governance engine is unavailable')
+  })
+
+  it('sends every runnable scenario to the engine endpoint with no credentials or expected decision', async () => {
+    const reply = backendResult()
+    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => reply })
     vi.stubGlobal('fetch', fetch)
     let scenario = defaultOfflineScenario
     const api = createApiClient(true, () => scenario)
-    expect((await api.health()).providers.every(item => !item.keyRequired && item.name.includes('Demo'))).toBe(true)
+    for (scenario of offlineScenarios.filter(item => !item.requestError)) {
+      expect(await api.run(structuredClone(scenario.config), { openai: 'never-send-this-key' })).toBe(reply)
+      const [path, options] = fetch.mock.calls.at(-1)!
+      expect(path).toBe('/api/demo/runs')
+      expect(JSON.parse(options.body)).toEqual({ scenarioId: scenario.id, config: scenario.config })
+      expect(options.body).not.toContain('never-send-this-key')
+    }
+    expect(fetch).toHaveBeenCalledTimes(15)
+  })
+
+  it('uses artificial model discovery and explicitly simulated communication errors without provider requests', async () => {
+    vi.useFakeTimers()
+    const fetch = vi.fn(); vi.stubGlobal('fetch', fetch)
+    let scenario = defaultOfflineScenario
+    const api = createApiClient(true, () => scenario)
     for (const { id } of initialProviders) {
-      const pending = api.models(id, '')
+      const pending = api.models(id, 'unused-key')
       await vi.advanceTimersByTimeAsync(offlineDelayMs)
       expect((await pending).models.every(item => item.provider === id)).toBe(true)
-    }
-    for (scenario of offlineScenarios) {
-      const pending = api.run(structuredClone(scenario.config), {})
-      if (scenario.requestError) {
-        const assertion = expect(pending).rejects.toThrow(scenario.requestError)
-        await vi.advanceTimersByTimeAsync(offlineDelayMs); await assertion
-      } else {
-        await vi.advanceTimersByTimeAsync(offlineDelayMs)
-        expect(await pending).toEqual(scenario.result)
-      }
     }
     scenario = find('connection-error')
     const assertion = expect(api.models('openai', '')).rejects.toThrow('Simulated connection error')
     await vi.advanceTimersByTimeAsync(offlineDelayMs); await assertion
-    await expect(api.run({ ...scenario.config, prompt: 'Unsupported prompt' }, {})).rejects.toThrow('Reload the scenario preset')
+    for (scenario of offlineScenarios.filter(item => item.requestError)) {
+      await expect(api.run(scenario.config, {})).rejects.toThrow(scenario.requestError)
+    }
     expect(fetch).not.toHaveBeenCalled()
   })
 
-  it('rejects edits to every relevant setup field without a network fallback', async () => {
+  it('rejects edits to every relevant setup field before calling the backend', async () => {
     const fetch = vi.fn(); vi.stubGlobal('fetch', fetch)
     const api = createApiClient(true)
     const original = defaultOfflineScenario.config
@@ -106,27 +88,35 @@ describe('isolated frontend transport', () => {
     ]
     for (const config of changed) {
       expect(matchesOfflineConfig(config, original)).toBe(false)
-      await expect(api.run(config, {})).rejects.toThrow('authored demo fixture')
+      await expect(api.run(config, {})).rejects.toThrow('Reload the scenario preset')
     }
     expect(fetch).not.toHaveBeenCalled()
   })
 
-  it('simulates loading, captures the starting scenario, and returns fresh deterministic data', async () => {
-    vi.useFakeTimers()
+  it('waits for the actual engine response and retains the submitted scenario', async () => {
+    let resolve!: (value: unknown) => void
+    const fetch = vi.fn((_path: string, _options?: RequestInit) => new Promise(done => { resolve = done }))
+    vi.stubGlobal('fetch', fetch)
     let scenario = defaultOfflineScenario
     const api = createApiClient(true, () => scenario)
     let finished = false
     const pending = api.run(scenario.config, {}).then(result => { finished = true; return result })
-    await vi.advanceTimersByTimeAsync(offlineDelayMs - 1); expect(finished).toBe(false)
+    await Promise.resolve(); expect(finished).toBe(false)
     scenario = find('tie')
-    await vi.advanceTimersByTimeAsync(1)
-    const result = await pending
-    expect(result).toEqual(defaultOfflineScenario.result)
-    result.winner!.text = 'Mutated by caller'
-    scenario = defaultOfflineScenario
-    const second = api.run(scenario.config, {})
-    await vi.advanceTimersByTimeAsync(offlineDelayMs)
-    expect(await second).toEqual(defaultOfflineScenario.result)
+    const reply = backendResult()
+    resolve({ ok: true, json: async () => reply })
+    expect(await pending).toBe(reply)
+    expect(JSON.parse(fetch.mock.calls[0][1]!.body as string).scenarioId).toBe('plurality')
+  })
+
+  it('surfaces API and engine failures without an authored-result or live-provider fallback', async () => {
+    const fetch = vi.fn().mockResolvedValue({ ok: false, json: async () => ({ detail: 'The decision engine could not evaluate this demo run' }) })
+    vi.stubGlobal('fetch', fetch)
+    const api = createApiClient(true)
+    await expect(api.run(defaultOfflineScenario.config, {})).rejects.toThrow('decision engine could not evaluate')
+    fetch.mockRejectedValueOnce(new TypeError('Connection refused'))
+    await expect(api.run(defaultOfflineScenario.config, {})).rejects.toThrow('Start the Python API')
+    expect(fetch.mock.calls.map(call => call[0])).toEqual(['/api/demo/runs', '/api/demo/runs'])
   })
 
   it('preserves the live health, credentials, model discovery and run contract', async () => {

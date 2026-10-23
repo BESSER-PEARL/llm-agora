@@ -40,6 +40,18 @@ Supported connections are OpenAI, Anthropic, Ollama, and an OpenAI-compatible Li
 
 API keys live in browser memory, are passed to the local backend for each request, and are not stored in localStorage, sessionStorage, run results, or application logs. Refreshing disconnects providers. Keys are sent only to their matching configured provider; a configured proxy may keep its own logs.
 
+## Offline engine demo
+
+Start the Python API as above, then run `npm run dev:offline` in the second terminal. This opens `/?offline=1`. Both servers are required; model services, API keys, and internet access are unnecessary.
+
+The demo supplies artificial solution answers and reviewer responses. Each Run sends the selected preset to `/api/demo/runs`, where the real Governance Decision Engine calculates the counts and outcome using the same policy compilation and review validation as live runs. The banner identifies the artificial model inputs and shows the engine version after a run. There is no predefined-result fallback if the API or engine fails.
+
+The 14 governance presets cover the four strategies, ties, abstentions, thresholds, missing reviews, and partial generation failure. A further preset checks the backend's insufficient-answer guard. The connection-error and request-error presets explicitly simulate communication failures; they do not evaluate a policy. Missing-review presets still produce incomplete runs, with no automatic resumption.
+
+Choose a scenario, click **Run**, and inspect the result. **Reload preset** restores its fixed inputs after edits. Provider discovery in this mode is artificial and never calls a provider. **Exit demo** returns to live mode.
+
+Demo inputs live in `fixtures/demo/scenarios.json`. Independent expected outcomes live in `fixtures/demo/expected-results.json` and are used only by tests. This separates governance regressions from provider access and LLM-output problems.
+
 ## V1 boundary
 
 The engine owns all counting and winner selection. The dropdown offers:
@@ -60,7 +72,7 @@ This is a single-request, in-memory workflow. There is no durable history, job q
 ```powershell
 npm test
 npm run build
-python -m pytest services/orchestrator/test_run.py -q
+python -m pytest services/orchestrator/test_run.py services/orchestrator/test_demo.py -q
 python -m pip check
 ```
 

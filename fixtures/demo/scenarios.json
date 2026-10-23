@@ -1,0 +1,1077 @@
+[
+  {
+    "id": "plurality",
+    "label": "Plurality: below half",
+    "description": "Answer 2 wins with 2 of 5 valid choices; every reviewer chooses.",
+    "config": {
+      "schemaVersion": "1.0",
+      "prompt": "Propose a practical plan for a small team to document its project.",
+      "criteria": "Prefer clear steps, named responsibilities, and time for review.",
+      "strategy": "plurality",
+      "solutions": [
+        {
+          "id": "solution_1",
+          "provider": "openai",
+          "model": "demo-solution-1"
+        },
+        {
+          "id": "solution_2",
+          "provider": "openai",
+          "model": "demo-solution-2"
+        },
+        {
+          "id": "solution_3",
+          "provider": "openai",
+          "model": "demo-solution-3"
+        },
+        {
+          "id": "solution_4",
+          "provider": "openai",
+          "model": "demo-solution-4"
+        }
+      ],
+      "reviewers": [
+        {
+          "id": "reviewer_1",
+          "provider": "openai",
+          "model": "demo-reviewer-1"
+        },
+        {
+          "id": "reviewer_2",
+          "provider": "openai",
+          "model": "demo-reviewer-2"
+        },
+        {
+          "id": "reviewer_3",
+          "provider": "openai",
+          "model": "demo-reviewer-3"
+        },
+        {
+          "id": "reviewer_4",
+          "provider": "openai",
+          "model": "demo-reviewer-4"
+        },
+        {
+          "id": "reviewer_5",
+          "provider": "openai",
+          "model": "demo-reviewer-5"
+        }
+      ]
+    },
+    "outputs": {
+      "solution_1": {
+        "text": "Start with a shared outline. Ask each teammate to document one area, then combine the drafts.\n\nKeep a list of questions for the next team meeting."
+      },
+      "solution_2": {
+        "text": "1. Agree on the audience and a short outline.\n2. Assign one owner to each section.\n3. Draft the setup steps and one worked example.\n4. Have a teammate try the instructions and record gaps.\n5. Review the draft together and schedule a small maintenance check.\n\nReserve time for feedback before calling the document complete."
+      },
+      "solution_3": {
+        "text": "Record a walkthrough first, then use it to draft a quick reference.\n\nThis gives the team a starting point, but the written instructions still need review."
+      },
+      "solution_4": {
+        "text": "Write a checklist for each task and collect them in one folder.\n\nAssign a maintainer to check the links at the next milestone."
+      },
+      "reviewer_1": {
+        "text": "{\"candidateId\": \"solution_2\", \"rationale\": \"The plan names owners, includes a worked example, and leaves time for review.\"}"
+      },
+      "reviewer_2": {
+        "text": "{\"candidateId\": \"solution_2\", \"rationale\": \"The plan names owners, includes a worked example, and leaves time for review.\"}"
+      },
+      "reviewer_3": {
+        "text": "{\"candidateId\": \"solution_1\", \"rationale\": \"I prefer the approach in Answer 1 for this team.\"}"
+      },
+      "reviewer_4": {
+        "text": "{\"candidateId\": \"solution_3\", \"rationale\": \"I prefer the approach in Answer 3 for this team.\"}"
+      },
+      "reviewer_5": {
+        "text": "{\"candidateId\": \"solution_4\", \"rationale\": \"I prefer the approach in Answer 4 for this team.\"}"
+      }
+    }
+  },
+  {
+    "id": "majority",
+    "label": "Majority: abstention",
+    "description": "Answer 2 wins with 2 of 3 cast votes; one reviewer abstains.",
+    "config": {
+      "schemaVersion": "1.0",
+      "prompt": "Propose a practical plan for a small team to document its project.",
+      "criteria": "Prefer clear steps, named responsibilities, and time for review.",
+      "strategy": "majority",
+      "ratio": 0.5,
+      "solutions": [
+        {
+          "id": "solution_1",
+          "provider": "openai",
+          "model": "demo-solution-1"
+        },
+        {
+          "id": "solution_2",
+          "provider": "openai",
+          "model": "demo-solution-2"
+        },
+        {
+          "id": "solution_3",
+          "provider": "openai",
+          "model": "demo-solution-3"
+        }
+      ],
+      "reviewers": [
+        {
+          "id": "reviewer_1",
+          "provider": "openai",
+          "model": "demo-reviewer-1"
+        },
+        {
+          "id": "reviewer_2",
+          "provider": "openai",
+          "model": "demo-reviewer-2"
+        },
+        {
+          "id": "reviewer_3",
+          "provider": "openai",
+          "model": "demo-reviewer-3"
+        },
+        {
+          "id": "reviewer_4",
+          "provider": "openai",
+          "model": "demo-reviewer-4"
+        }
+      ]
+    },
+    "outputs": {
+      "solution_1": {
+        "text": "Start with a shared outline. Ask each teammate to document one area, then combine the drafts.\n\nKeep a list of questions for the next team meeting."
+      },
+      "solution_2": {
+        "text": "1. Agree on the audience and a short outline.\n2. Assign one owner to each section.\n3. Draft the setup steps and one worked example.\n4. Have a teammate try the instructions and record gaps.\n5. Review the draft together and schedule a small maintenance check.\n\nReserve time for feedback before calling the document complete."
+      },
+      "solution_3": {
+        "text": "Record a walkthrough first, then use it to draft a quick reference.\n\nThis gives the team a starting point, but the written instructions still need review."
+      },
+      "reviewer_1": {
+        "text": "{\"candidateId\": \"solution_2\", \"rationale\": \"The plan names owners, includes a worked example, and leaves time for review.\"}"
+      },
+      "reviewer_2": {
+        "text": "{\"candidateId\": \"solution_2\", \"rationale\": \"The plan names owners, includes a worked example, and leaves time for review.\"}"
+      },
+      "reviewer_3": {
+        "text": "{\"candidateId\": \"solution_1\", \"rationale\": \"I prefer the approach in Answer 1 for this team.\"}"
+      },
+      "reviewer_4": {
+        "text": "{\"candidateId\": null, \"rationale\": \"I cannot endorse an answer against all the criteria.\"}"
+      }
+    }
+  },
+  {
+    "id": "absolute",
+    "label": "Absolute majority: abstention",
+    "description": "Answer 2 wins with 3 of 4 eligible reviewers, including one abstention.",
+    "config": {
+      "schemaVersion": "1.0",
+      "prompt": "Propose a practical plan for a small team to document its project.",
+      "criteria": "Prefer clear steps, named responsibilities, and time for review.",
+      "strategy": "absolute_majority",
+      "ratio": 0.5,
+      "solutions": [
+        {
+          "id": "solution_1",
+          "provider": "openai",
+          "model": "demo-solution-1"
+        },
+        {
+          "id": "solution_2",
+          "provider": "openai",
+          "model": "demo-solution-2"
+        },
+        {
+          "id": "solution_3",
+          "provider": "openai",
+          "model": "demo-solution-3"
+        }
+      ],
+      "reviewers": [
+        {
+          "id": "reviewer_1",
+          "provider": "openai",
+          "model": "demo-reviewer-1"
+        },
+        {
+          "id": "reviewer_2",
+          "provider": "openai",
+          "model": "demo-reviewer-2"
+        },
+        {
+          "id": "reviewer_3",
+          "provider": "openai",
+          "model": "demo-reviewer-3"
+        },
+        {
+          "id": "reviewer_4",
+          "provider": "openai",
+          "model": "demo-reviewer-4"
+        }
+      ]
+    },
+    "outputs": {
+      "solution_1": {
+        "text": "Start with a shared outline. Ask each teammate to document one area, then combine the drafts.\n\nKeep a list of questions for the next team meeting."
+      },
+      "solution_2": {
+        "text": "1. Agree on the audience and a short outline.\n2. Assign one owner to each section.\n3. Draft the setup steps and one worked example.\n4. Have a teammate try the instructions and record gaps.\n5. Review the draft together and schedule a small maintenance check.\n\nReserve time for feedback before calling the document complete."
+      },
+      "solution_3": {
+        "text": "Record a walkthrough first, then use it to draft a quick reference.\n\nThis gives the team a starting point, but the written instructions still need review."
+      },
+      "reviewer_1": {
+        "text": "{\"candidateId\": \"solution_2\", \"rationale\": \"The plan names owners, includes a worked example, and leaves time for review.\"}"
+      },
+      "reviewer_2": {
+        "text": "{\"candidateId\": \"solution_2\", \"rationale\": \"The plan names owners, includes a worked example, and leaves time for review.\"}"
+      },
+      "reviewer_3": {
+        "text": "{\"candidateId\": \"solution_2\", \"rationale\": \"The plan names owners, includes a worked example, and leaves time for review.\"}"
+      },
+      "reviewer_4": {
+        "text": "{\"candidateId\": null, \"rationale\": \"I cannot endorse an answer against all the criteria.\"}"
+      }
+    }
+  },
+  {
+    "id": "absolute-boundary",
+    "label": "Absolute majority: threshold unmet",
+    "description": "The same 2 of 3 cast votes are only 2 of 4 eligible reviewers; exactly 50% fails.",
+    "config": {
+      "schemaVersion": "1.0",
+      "prompt": "Propose a practical plan for a small team to document its project.",
+      "criteria": "Prefer clear steps, named responsibilities, and time for review.",
+      "strategy": "absolute_majority",
+      "ratio": 0.5,
+      "solutions": [
+        {
+          "id": "solution_1",
+          "provider": "openai",
+          "model": "demo-solution-1"
+        },
+        {
+          "id": "solution_2",
+          "provider": "openai",
+          "model": "demo-solution-2"
+        },
+        {
+          "id": "solution_3",
+          "provider": "openai",
+          "model": "demo-solution-3"
+        }
+      ],
+      "reviewers": [
+        {
+          "id": "reviewer_1",
+          "provider": "openai",
+          "model": "demo-reviewer-1"
+        },
+        {
+          "id": "reviewer_2",
+          "provider": "openai",
+          "model": "demo-reviewer-2"
+        },
+        {
+          "id": "reviewer_3",
+          "provider": "openai",
+          "model": "demo-reviewer-3"
+        },
+        {
+          "id": "reviewer_4",
+          "provider": "openai",
+          "model": "demo-reviewer-4"
+        }
+      ]
+    },
+    "outputs": {
+      "solution_1": {
+        "text": "Start with a shared outline. Ask each teammate to document one area, then combine the drafts.\n\nKeep a list of questions for the next team meeting."
+      },
+      "solution_2": {
+        "text": "1. Agree on the audience and a short outline.\n2. Assign one owner to each section.\n3. Draft the setup steps and one worked example.\n4. Have a teammate try the instructions and record gaps.\n5. Review the draft together and schedule a small maintenance check.\n\nReserve time for feedback before calling the document complete."
+      },
+      "solution_3": {
+        "text": "Record a walkthrough first, then use it to draft a quick reference.\n\nThis gives the team a starting point, but the written instructions still need review."
+      },
+      "reviewer_1": {
+        "text": "{\"candidateId\": \"solution_2\", \"rationale\": \"The plan names owners, includes a worked example, and leaves time for review.\"}"
+      },
+      "reviewer_2": {
+        "text": "{\"candidateId\": \"solution_2\", \"rationale\": \"The plan names owners, includes a worked example, and leaves time for review.\"}"
+      },
+      "reviewer_3": {
+        "text": "{\"candidateId\": \"solution_1\", \"rationale\": \"I prefer the approach in Answer 1 for this team.\"}"
+      },
+      "reviewer_4": {
+        "text": "{\"candidateId\": null, \"rationale\": \"I cannot endorse an answer against all the criteria.\"}"
+      }
+    }
+  },
+  {
+    "id": "majority-boundary",
+    "label": "Majority: exactly at threshold",
+    "description": "Answer 2 receives exactly 75% of cast votes; the strict threshold is not exceeded.",
+    "config": {
+      "schemaVersion": "1.0",
+      "prompt": "Propose a practical plan for a small team to document its project.",
+      "criteria": "Prefer clear steps, named responsibilities, and time for review.",
+      "strategy": "majority",
+      "ratio": 0.75,
+      "solutions": [
+        {
+          "id": "solution_1",
+          "provider": "openai",
+          "model": "demo-solution-1"
+        },
+        {
+          "id": "solution_2",
+          "provider": "openai",
+          "model": "demo-solution-2"
+        }
+      ],
+      "reviewers": [
+        {
+          "id": "reviewer_1",
+          "provider": "openai",
+          "model": "demo-reviewer-1"
+        },
+        {
+          "id": "reviewer_2",
+          "provider": "openai",
+          "model": "demo-reviewer-2"
+        },
+        {
+          "id": "reviewer_3",
+          "provider": "openai",
+          "model": "demo-reviewer-3"
+        },
+        {
+          "id": "reviewer_4",
+          "provider": "openai",
+          "model": "demo-reviewer-4"
+        }
+      ]
+    },
+    "outputs": {
+      "solution_1": {
+        "text": "Start with a shared outline. Ask each teammate to document one area, then combine the drafts.\n\nKeep a list of questions for the next team meeting."
+      },
+      "solution_2": {
+        "text": "1. Agree on the audience and a short outline.\n2. Assign one owner to each section.\n3. Draft the setup steps and one worked example.\n4. Have a teammate try the instructions and record gaps.\n5. Review the draft together and schedule a small maintenance check.\n\nReserve time for feedback before calling the document complete."
+      },
+      "reviewer_1": {
+        "text": "{\"candidateId\": \"solution_2\", \"rationale\": \"The plan names owners, includes a worked example, and leaves time for review.\"}"
+      },
+      "reviewer_2": {
+        "text": "{\"candidateId\": \"solution_2\", \"rationale\": \"The plan names owners, includes a worked example, and leaves time for review.\"}"
+      },
+      "reviewer_3": {
+        "text": "{\"candidateId\": \"solution_2\", \"rationale\": \"The plan names owners, includes a worked example, and leaves time for review.\"}"
+      },
+      "reviewer_4": {
+        "text": "{\"candidateId\": \"solution_1\", \"rationale\": \"I prefer the approach in Answer 1 for this team.\"}"
+      }
+    }
+  },
+  {
+    "id": "unanimity",
+    "label": "Majority: 100% unanimity",
+    "description": "All 2 cast votes select Answer 2 at 100%; an abstention is excluded.",
+    "config": {
+      "schemaVersion": "1.0",
+      "prompt": "Propose a practical plan for a small team to document its project.",
+      "criteria": "Prefer clear steps, named responsibilities, and time for review.",
+      "strategy": "majority",
+      "ratio": 1,
+      "solutions": [
+        {
+          "id": "solution_1",
+          "provider": "openai",
+          "model": "demo-solution-1"
+        },
+        {
+          "id": "solution_2",
+          "provider": "openai",
+          "model": "demo-solution-2"
+        },
+        {
+          "id": "solution_3",
+          "provider": "openai",
+          "model": "demo-solution-3"
+        }
+      ],
+      "reviewers": [
+        {
+          "id": "reviewer_1",
+          "provider": "openai",
+          "model": "demo-reviewer-1"
+        },
+        {
+          "id": "reviewer_2",
+          "provider": "openai",
+          "model": "demo-reviewer-2"
+        },
+        {
+          "id": "reviewer_3",
+          "provider": "openai",
+          "model": "demo-reviewer-3"
+        }
+      ]
+    },
+    "outputs": {
+      "solution_1": {
+        "text": "Start with a shared outline. Ask each teammate to document one area, then combine the drafts.\n\nKeep a list of questions for the next team meeting."
+      },
+      "solution_2": {
+        "text": "1. Agree on the audience and a short outline.\n2. Assign one owner to each section.\n3. Draft the setup steps and one worked example.\n4. Have a teammate try the instructions and record gaps.\n5. Review the draft together and schedule a small maintenance check.\n\nReserve time for feedback before calling the document complete."
+      },
+      "solution_3": {
+        "text": "Record a walkthrough first, then use it to draft a quick reference.\n\nThis gives the team a starting point, but the written instructions still need review."
+      },
+      "reviewer_1": {
+        "text": "{\"candidateId\": \"solution_2\", \"rationale\": \"The plan names owners, includes a worked example, and leaves time for review.\"}"
+      },
+      "reviewer_2": {
+        "text": "{\"candidateId\": \"solution_2\", \"rationale\": \"The plan names owners, includes a worked example, and leaves time for review.\"}"
+      },
+      "reviewer_3": {
+        "text": "{\"candidateId\": null, \"rationale\": \"I cannot endorse an answer against all the criteria.\"}"
+      }
+    }
+  },
+  {
+    "id": "absolute-unanimity",
+    "label": "Absolute majority: 100% unanimity",
+    "description": "All 3 eligible reviewers select Answer 2, satisfying the 100% exception.",
+    "config": {
+      "schemaVersion": "1.0",
+      "prompt": "Propose a practical plan for a small team to document its project.",
+      "criteria": "Prefer clear steps, named responsibilities, and time for review.",
+      "strategy": "absolute_majority",
+      "ratio": 1,
+      "solutions": [
+        {
+          "id": "solution_1",
+          "provider": "openai",
+          "model": "demo-solution-1"
+        },
+        {
+          "id": "solution_2",
+          "provider": "openai",
+          "model": "demo-solution-2"
+        },
+        {
+          "id": "solution_3",
+          "provider": "openai",
+          "model": "demo-solution-3"
+        }
+      ],
+      "reviewers": [
+        {
+          "id": "reviewer_1",
+          "provider": "openai",
+          "model": "demo-reviewer-1"
+        },
+        {
+          "id": "reviewer_2",
+          "provider": "openai",
+          "model": "demo-reviewer-2"
+        },
+        {
+          "id": "reviewer_3",
+          "provider": "openai",
+          "model": "demo-reviewer-3"
+        }
+      ]
+    },
+    "outputs": {
+      "solution_1": {
+        "text": "Start with a shared outline. Ask each teammate to document one area, then combine the drafts.\n\nKeep a list of questions for the next team meeting."
+      },
+      "solution_2": {
+        "text": "1. Agree on the audience and a short outline.\n2. Assign one owner to each section.\n3. Draft the setup steps and one worked example.\n4. Have a teammate try the instructions and record gaps.\n5. Review the draft together and schedule a small maintenance check.\n\nReserve time for feedback before calling the document complete."
+      },
+      "solution_3": {
+        "text": "Record a walkthrough first, then use it to draft a quick reference.\n\nThis gives the team a starting point, but the written instructions still need review."
+      },
+      "reviewer_1": {
+        "text": "{\"candidateId\": \"solution_2\", \"rationale\": \"The plan names owners, includes a worked example, and leaves time for review.\"}"
+      },
+      "reviewer_2": {
+        "text": "{\"candidateId\": \"solution_2\", \"rationale\": \"The plan names owners, includes a worked example, and leaves time for review.\"}"
+      },
+      "reviewer_3": {
+        "text": "{\"candidateId\": \"solution_2\", \"rationale\": \"The plan names owners, includes a worked example, and leaves time for review.\"}"
+      }
+    }
+  },
+  {
+    "id": "leader",
+    "label": "Leader: advisory disagreement",
+    "description": "Reviewer 2 selects Answer 2; both advisory reviewers prefer Answer 1.",
+    "config": {
+      "schemaVersion": "1.0",
+      "prompt": "Propose a practical plan for a small team to document its project.",
+      "criteria": "Prefer clear steps, named responsibilities, and time for review.",
+      "strategy": "leader_driven",
+      "leaderId": "reviewer_2",
+      "solutions": [
+        {
+          "id": "solution_1",
+          "provider": "openai",
+          "model": "demo-solution-1"
+        },
+        {
+          "id": "solution_2",
+          "provider": "openai",
+          "model": "demo-solution-2"
+        },
+        {
+          "id": "solution_3",
+          "provider": "openai",
+          "model": "demo-solution-3"
+        }
+      ],
+      "reviewers": [
+        {
+          "id": "reviewer_1",
+          "provider": "openai",
+          "model": "demo-reviewer-1"
+        },
+        {
+          "id": "reviewer_2",
+          "provider": "openai",
+          "model": "demo-reviewer-2"
+        },
+        {
+          "id": "reviewer_3",
+          "provider": "openai",
+          "model": "demo-reviewer-3"
+        }
+      ]
+    },
+    "outputs": {
+      "solution_1": {
+        "text": "Start with a shared outline. Ask each teammate to document one area, then combine the drafts.\n\nKeep a list of questions for the next team meeting."
+      },
+      "solution_2": {
+        "text": "1. Agree on the audience and a short outline.\n2. Assign one owner to each section.\n3. Draft the setup steps and one worked example.\n4. Have a teammate try the instructions and record gaps.\n5. Review the draft together and schedule a small maintenance check.\n\nReserve time for feedback before calling the document complete."
+      },
+      "solution_3": {
+        "text": "Record a walkthrough first, then use it to draft a quick reference.\n\nThis gives the team a starting point, but the written instructions still need review."
+      },
+      "reviewer_1": {
+        "text": "{\"candidateId\": \"solution_1\", \"rationale\": \"I prefer the approach in Answer 1 for this team.\"}"
+      },
+      "reviewer_2": {
+        "text": "{\"candidateId\": \"solution_2\", \"rationale\": \"The plan names owners, includes a worked example, and leaves time for review.\"}"
+      },
+      "reviewer_3": {
+        "text": "{\"candidateId\": \"solution_1\", \"rationale\": \"I prefer the approach in Answer 1 for this team.\"}"
+      }
+    }
+  },
+  {
+    "id": "leader-missing",
+    "label": "Leader: invalid choice",
+    "description": "The leader returns an invalid choice; advisory votes do not select a winner.",
+    "config": {
+      "schemaVersion": "1.0",
+      "prompt": "Propose a practical plan for a small team to document its project.",
+      "criteria": "Prefer clear steps, named responsibilities, and time for review.",
+      "strategy": "leader_driven",
+      "leaderId": "reviewer_2",
+      "solutions": [
+        {
+          "id": "solution_1",
+          "provider": "openai",
+          "model": "demo-solution-1"
+        },
+        {
+          "id": "solution_2",
+          "provider": "openai",
+          "model": "demo-solution-2"
+        },
+        {
+          "id": "solution_3",
+          "provider": "openai",
+          "model": "demo-solution-3"
+        }
+      ],
+      "reviewers": [
+        {
+          "id": "reviewer_1",
+          "provider": "openai",
+          "model": "demo-reviewer-1"
+        },
+        {
+          "id": "reviewer_2",
+          "provider": "openai",
+          "model": "demo-reviewer-2"
+        },
+        {
+          "id": "reviewer_3",
+          "provider": "openai",
+          "model": "demo-reviewer-3"
+        }
+      ]
+    },
+    "outputs": {
+      "solution_1": {
+        "text": "Start with a shared outline. Ask each teammate to document one area, then combine the drafts.\n\nKeep a list of questions for the next team meeting."
+      },
+      "solution_2": {
+        "text": "1. Agree on the audience and a short outline.\n2. Assign one owner to each section.\n3. Draft the setup steps and one worked example.\n4. Have a teammate try the instructions and record gaps.\n5. Review the draft together and schedule a small maintenance check.\n\nReserve time for feedback before calling the document complete."
+      },
+      "solution_3": {
+        "text": "Record a walkthrough first, then use it to draft a quick reference.\n\nThis gives the team a starting point, but the written instructions still need review."
+      },
+      "reviewer_1": {
+        "text": "{\"candidateId\": \"solution_1\", \"rationale\": \"I prefer the approach in Answer 1 for this team.\"}"
+      },
+      "reviewer_2": {
+        "text": "{\"candidateId\": \"unavailable_answer\", \"rationale\": \"Simulated invalid candidate choice.\"}"
+      },
+      "reviewer_3": {
+        "text": "{\"candidateId\": \"solution_1\", \"rationale\": \"I prefer the approach in Answer 1 for this team.\"}"
+      }
+    }
+  },
+  {
+    "id": "tie",
+    "label": "Tie: no winner",
+    "description": "Both answers receive one vote; full plurality quorum cannot break a tie.",
+    "config": {
+      "schemaVersion": "1.0",
+      "prompt": "Propose a practical plan for a small team to document its project.",
+      "criteria": "Prefer clear steps, named responsibilities, and time for review.",
+      "strategy": "plurality",
+      "solutions": [
+        {
+          "id": "solution_1",
+          "provider": "openai",
+          "model": "demo-solution-1"
+        },
+        {
+          "id": "solution_2",
+          "provider": "openai",
+          "model": "demo-solution-2"
+        }
+      ],
+      "reviewers": [
+        {
+          "id": "reviewer_1",
+          "provider": "openai",
+          "model": "demo-reviewer-1"
+        },
+        {
+          "id": "reviewer_2",
+          "provider": "openai",
+          "model": "demo-reviewer-2"
+        }
+      ]
+    },
+    "outputs": {
+      "solution_1": {
+        "text": "Start with a shared outline. Ask each teammate to document one area, then combine the drafts.\n\nKeep a list of questions for the next team meeting."
+      },
+      "solution_2": {
+        "text": "1. Agree on the audience and a short outline.\n2. Assign one owner to each section.\n3. Draft the setup steps and one worked example.\n4. Have a teammate try the instructions and record gaps.\n5. Review the draft together and schedule a small maintenance check.\n\nReserve time for feedback before calling the document complete."
+      },
+      "reviewer_1": {
+        "text": "{\"candidateId\": \"solution_1\", \"rationale\": \"I prefer the approach in Answer 1 for this team.\"}"
+      },
+      "reviewer_2": {
+        "text": "{\"candidateId\": \"solution_2\", \"rationale\": \"The plan names owners, includes a worked example, and leaves time for review.\"}"
+      }
+    }
+  },
+  {
+    "id": "participation",
+    "label": "Plurality: insufficient participation",
+    "description": "Three valid choices and one abstention fail the explicit quorum of four.",
+    "config": {
+      "schemaVersion": "1.0",
+      "prompt": "Propose a practical plan for a small team to document its project.",
+      "criteria": "Prefer clear steps, named responsibilities, and time for review.",
+      "strategy": "plurality",
+      "solutions": [
+        {
+          "id": "solution_1",
+          "provider": "openai",
+          "model": "demo-solution-1"
+        },
+        {
+          "id": "solution_2",
+          "provider": "openai",
+          "model": "demo-solution-2"
+        },
+        {
+          "id": "solution_3",
+          "provider": "openai",
+          "model": "demo-solution-3"
+        }
+      ],
+      "reviewers": [
+        {
+          "id": "reviewer_1",
+          "provider": "openai",
+          "model": "demo-reviewer-1"
+        },
+        {
+          "id": "reviewer_2",
+          "provider": "openai",
+          "model": "demo-reviewer-2"
+        },
+        {
+          "id": "reviewer_3",
+          "provider": "openai",
+          "model": "demo-reviewer-3"
+        },
+        {
+          "id": "reviewer_4",
+          "provider": "openai",
+          "model": "demo-reviewer-4"
+        }
+      ]
+    },
+    "outputs": {
+      "solution_1": {
+        "text": "Start with a shared outline. Ask each teammate to document one area, then combine the drafts.\n\nKeep a list of questions for the next team meeting."
+      },
+      "solution_2": {
+        "text": "1. Agree on the audience and a short outline.\n2. Assign one owner to each section.\n3. Draft the setup steps and one worked example.\n4. Have a teammate try the instructions and record gaps.\n5. Review the draft together and schedule a small maintenance check.\n\nReserve time for feedback before calling the document complete."
+      },
+      "solution_3": {
+        "text": "Record a walkthrough first, then use it to draft a quick reference.\n\nThis gives the team a starting point, but the written instructions still need review."
+      },
+      "reviewer_1": {
+        "text": "{\"candidateId\": \"solution_2\", \"rationale\": \"The plan names owners, includes a worked example, and leaves time for review.\"}"
+      },
+      "reviewer_2": {
+        "text": "{\"candidateId\": \"solution_2\", \"rationale\": \"The plan names owners, includes a worked example, and leaves time for review.\"}"
+      },
+      "reviewer_3": {
+        "text": "{\"candidateId\": \"solution_1\", \"rationale\": \"I prefer the approach in Answer 1 for this team.\"}"
+      },
+      "reviewer_4": {
+        "text": "{\"candidateId\": null, \"rationale\": \"I cannot endorse an answer against all the criteria.\"}"
+      }
+    }
+  },
+  {
+    "id": "missing",
+    "label": "Reviews: invalid and failed",
+    "description": "Invalid and failed reviews remain missing; a separate abstention is recorded.",
+    "config": {
+      "schemaVersion": "1.0",
+      "prompt": "Propose a practical plan for a small team to document its project.",
+      "criteria": "Prefer clear steps, named responsibilities, and time for review.",
+      "strategy": "majority",
+      "ratio": 0.5,
+      "solutions": [
+        {
+          "id": "solution_1",
+          "provider": "openai",
+          "model": "demo-solution-1"
+        },
+        {
+          "id": "solution_2",
+          "provider": "openai",
+          "model": "demo-solution-2"
+        },
+        {
+          "id": "solution_3",
+          "provider": "openai",
+          "model": "demo-solution-3"
+        }
+      ],
+      "reviewers": [
+        {
+          "id": "reviewer_1",
+          "provider": "openai",
+          "model": "demo-reviewer-1"
+        },
+        {
+          "id": "reviewer_2",
+          "provider": "openai",
+          "model": "demo-reviewer-2"
+        },
+        {
+          "id": "reviewer_3",
+          "provider": "openai",
+          "model": "demo-reviewer-3"
+        },
+        {
+          "id": "reviewer_4",
+          "provider": "openai",
+          "model": "demo-reviewer-4"
+        },
+        {
+          "id": "reviewer_5",
+          "provider": "openai",
+          "model": "demo-reviewer-5"
+        }
+      ]
+    },
+    "outputs": {
+      "solution_1": {
+        "text": "Start with a shared outline. Ask each teammate to document one area, then combine the drafts.\n\nKeep a list of questions for the next team meeting."
+      },
+      "solution_2": {
+        "text": "1. Agree on the audience and a short outline.\n2. Assign one owner to each section.\n3. Draft the setup steps and one worked example.\n4. Have a teammate try the instructions and record gaps.\n5. Review the draft together and schedule a small maintenance check.\n\nReserve time for feedback before calling the document complete."
+      },
+      "solution_3": {
+        "text": "Record a walkthrough first, then use it to draft a quick reference.\n\nThis gives the team a starting point, but the written instructions still need review."
+      },
+      "reviewer_1": {
+        "text": "{\"candidateId\": \"solution_2\", \"rationale\": \"The plan names owners, includes a worked example, and leaves time for review.\"}"
+      },
+      "reviewer_2": {
+        "text": "{\"candidateId\": \"solution_2\", \"rationale\": \"The plan names owners, includes a worked example, and leaves time for review.\"}"
+      },
+      "reviewer_3": {
+        "text": "{\"candidateId\": \"unavailable_answer\", \"rationale\": \"Simulated invalid candidate choice.\"}"
+      },
+      "reviewer_4": {
+        "error": "Simulated reviewer request failed."
+      },
+      "reviewer_5": {
+        "text": "{\"candidateId\": null, \"rationale\": \"I cannot endorse an answer against all the criteria.\"}"
+      }
+    }
+  },
+  {
+    "id": "all-abstain",
+    "label": "Majority: no valid choices",
+    "description": "All reviewers abstain; the minimum of one valid choice is not met.",
+    "config": {
+      "schemaVersion": "1.0",
+      "prompt": "Propose a practical plan for a small team to document its project.",
+      "criteria": "Prefer clear steps, named responsibilities, and time for review.",
+      "strategy": "majority",
+      "ratio": 0.5,
+      "solutions": [
+        {
+          "id": "solution_1",
+          "provider": "openai",
+          "model": "demo-solution-1"
+        },
+        {
+          "id": "solution_2",
+          "provider": "openai",
+          "model": "demo-solution-2"
+        }
+      ],
+      "reviewers": [
+        {
+          "id": "reviewer_1",
+          "provider": "openai",
+          "model": "demo-reviewer-1"
+        },
+        {
+          "id": "reviewer_2",
+          "provider": "openai",
+          "model": "demo-reviewer-2"
+        }
+      ]
+    },
+    "outputs": {
+      "solution_1": {
+        "text": "Start with a shared outline. Ask each teammate to document one area, then combine the drafts.\n\nKeep a list of questions for the next team meeting."
+      },
+      "solution_2": {
+        "text": "1. Agree on the audience and a short outline.\n2. Assign one owner to each section.\n3. Draft the setup steps and one worked example.\n4. Have a teammate try the instructions and record gaps.\n5. Review the draft together and schedule a small maintenance check.\n\nReserve time for feedback before calling the document complete."
+      },
+      "reviewer_1": {
+        "text": "{\"candidateId\": null, \"rationale\": \"I cannot endorse an answer against all the criteria.\"}"
+      },
+      "reviewer_2": {
+        "text": "{\"candidateId\": null, \"rationale\": \"I cannot endorse an answer against all the criteria.\"}"
+      }
+    }
+  },
+  {
+    "id": "partial",
+    "label": "Generation: partial failure",
+    "description": "Answer 1 fails; Answer 2 wins among the two successful answers.",
+    "config": {
+      "schemaVersion": "1.0",
+      "prompt": "Propose a practical plan for a small team to document its project.",
+      "criteria": "Prefer clear steps, named responsibilities, and time for review.",
+      "strategy": "plurality",
+      "solutions": [
+        {
+          "id": "solution_1",
+          "provider": "openai",
+          "model": "demo-solution-1"
+        },
+        {
+          "id": "solution_2",
+          "provider": "openai",
+          "model": "demo-solution-2"
+        },
+        {
+          "id": "solution_3",
+          "provider": "openai",
+          "model": "demo-solution-3"
+        }
+      ],
+      "reviewers": [
+        {
+          "id": "reviewer_1",
+          "provider": "openai",
+          "model": "demo-reviewer-1"
+        }
+      ]
+    },
+    "outputs": {
+      "solution_1": {
+        "error": "Simulated answer generation failed."
+      },
+      "solution_2": {
+        "text": "1. Agree on the audience and a short outline.\n2. Assign one owner to each section.\n3. Draft the setup steps and one worked example.\n4. Have a teammate try the instructions and record gaps.\n5. Review the draft together and schedule a small maintenance check.\n\nReserve time for feedback before calling the document complete."
+      },
+      "solution_3": {
+        "text": "Record a walkthrough first, then use it to draft a quick reference.\n\nThis gives the team a starting point, but the written instructions still need review."
+      },
+      "reviewer_1": {
+        "text": "{\"candidateId\": \"solution_2\", \"rationale\": \"The plan names owners, includes a worked example, and leaves time for review.\"}"
+      }
+    }
+  },
+  {
+    "id": "generation-failed",
+    "label": "Generation: too few answers",
+    "description": "Only one answer succeeds; reviews and governance do not run.",
+    "config": {
+      "schemaVersion": "1.0",
+      "prompt": "Propose a practical plan for a small team to document its project.",
+      "criteria": "Prefer clear steps, named responsibilities, and time for review.",
+      "strategy": "plurality",
+      "solutions": [
+        {
+          "id": "solution_1",
+          "provider": "openai",
+          "model": "demo-solution-1"
+        },
+        {
+          "id": "solution_2",
+          "provider": "openai",
+          "model": "demo-solution-2"
+        }
+      ],
+      "reviewers": [
+        {
+          "id": "reviewer_1",
+          "provider": "openai",
+          "model": "demo-reviewer-1"
+        },
+        {
+          "id": "reviewer_2",
+          "provider": "openai",
+          "model": "demo-reviewer-2"
+        },
+        {
+          "id": "reviewer_3",
+          "provider": "openai",
+          "model": "demo-reviewer-3"
+        }
+      ]
+    },
+    "outputs": {
+      "solution_1": {
+        "error": "Simulated answer generation failed."
+      },
+      "solution_2": {
+        "text": "1. Agree on the audience and a short outline.\n2. Assign one owner to each section.\n3. Draft the setup steps and one worked example.\n4. Have a teammate try the instructions and record gaps.\n5. Review the draft together and schedule a small maintenance check.\n\nReserve time for feedback before calling the document complete."
+      }
+    }
+  },
+  {
+    "id": "connection-error",
+    "label": "Connection: simulated error",
+    "description": "Disconnect a demo provider and load models to see a local connection error. This simulates communication failure and does not exercise the governance engine.",
+    "config": {
+      "schemaVersion": "1.0",
+      "prompt": "Propose a practical plan for a small team to document its project.",
+      "criteria": "Prefer clear steps, named responsibilities, and time for review.",
+      "strategy": "plurality",
+      "solutions": [
+        {
+          "id": "solution_1",
+          "provider": "openai",
+          "model": "demo-solution-1"
+        },
+        {
+          "id": "solution_2",
+          "provider": "openai",
+          "model": "demo-solution-2"
+        }
+      ],
+      "reviewers": [
+        {
+          "id": "reviewer_1",
+          "provider": "openai",
+          "model": "demo-reviewer-1"
+        },
+        {
+          "id": "reviewer_2",
+          "provider": "openai",
+          "model": "demo-reviewer-2"
+        },
+        {
+          "id": "reviewer_3",
+          "provider": "openai",
+          "model": "demo-reviewer-3"
+        }
+      ]
+    },
+    "connectionError": "Simulated connection error: demo models are unavailable.",
+    "requestError": "Simulated connection error: demo models are unavailable."
+  },
+  {
+    "id": "request-error",
+    "label": "Run: simulated request error",
+    "description": "Run the preset to see a request error after a short loading state. This simulates communication failure and does not exercise the governance engine.",
+    "config": {
+      "schemaVersion": "1.0",
+      "prompt": "Propose a practical plan for a small team to document its project.",
+      "criteria": "Prefer clear steps, named responsibilities, and time for review.",
+      "strategy": "plurality",
+      "solutions": [
+        {
+          "id": "solution_1",
+          "provider": "openai",
+          "model": "demo-solution-1"
+        },
+        {
+          "id": "solution_2",
+          "provider": "openai",
+          "model": "demo-solution-2"
+        }
+      ],
+      "reviewers": [
+        {
+          "id": "reviewer_1",
+          "provider": "openai",
+          "model": "demo-reviewer-1"
+        },
+        {
+          "id": "reviewer_2",
+          "provider": "openai",
+          "model": "demo-reviewer-2"
+        },
+        {
+          "id": "reviewer_3",
+          "provider": "openai",
+          "model": "demo-reviewer-3"
+        }
+      ]
+    },
+    "requestError": "Simulated request error: the demo run could not complete."
+  }
+]

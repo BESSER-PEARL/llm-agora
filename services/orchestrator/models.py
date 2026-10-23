@@ -53,6 +53,11 @@ class RunRequest(BaseModel):
     config: RunConfig
     credentials: dict[Provider, SecretStr] = Field(default_factory=dict, exclude=True)
 
+class DemoRunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scenarioId: str = Field(min_length=1, max_length=80, pattern=r"^[a-z0-9-]+$")
+    config: RunConfig
+
 class ConnectionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     provider: Provider

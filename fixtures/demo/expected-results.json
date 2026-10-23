@@ -1,0 +1,524 @@
+{
+  "plurality": {
+    "status": "selected",
+    "reason": "threshold_met",
+    "winnerId": "solution_2",
+    "decision": {
+      "counts": {
+        "solution_1": 1,
+        "solution_2": 2,
+        "solution_3": 1,
+        "solution_4": 1
+      },
+      "eligible_reviewer_ids": [
+        "reviewer_1",
+        "reviewer_2",
+        "reviewer_3",
+        "reviewer_4",
+        "reviewer_5"
+      ],
+      "valid_vote_count": 5,
+      "minimum_participants": 5,
+      "winner_element_id": "solution_2",
+      "reason": "threshold_met",
+      "status": "selected",
+      "abstained_reviewer_ids": [],
+      "missing_reviewer_ids": [],
+      "closure_reason": "all_responses"
+    },
+    "solutionStatuses": {
+      "solution_1": "completed",
+      "solution_2": "completed",
+      "solution_3": "completed",
+      "solution_4": "completed"
+    },
+    "reviewStatuses": {
+      "reviewer_1": "voted",
+      "reviewer_2": "voted",
+      "reviewer_3": "voted",
+      "reviewer_4": "voted",
+      "reviewer_5": "voted"
+    }
+  },
+  "majority": {
+    "status": "selected",
+    "reason": "threshold_met",
+    "winnerId": "solution_2",
+    "decision": {
+      "counts": {
+        "solution_1": 1,
+        "solution_2": 2,
+        "solution_3": 0
+      },
+      "eligible_reviewer_ids": [
+        "reviewer_1",
+        "reviewer_2",
+        "reviewer_3",
+        "reviewer_4"
+      ],
+      "valid_vote_count": 3,
+      "minimum_participants": 1,
+      "winner_element_id": "solution_2",
+      "reason": "threshold_met",
+      "status": "selected",
+      "abstained_reviewer_ids": [
+        "reviewer_4"
+      ],
+      "missing_reviewer_ids": [],
+      "closure_reason": "all_responses"
+    },
+    "solutionStatuses": {
+      "solution_1": "completed",
+      "solution_2": "completed",
+      "solution_3": "completed"
+    },
+    "reviewStatuses": {
+      "reviewer_1": "voted",
+      "reviewer_2": "voted",
+      "reviewer_3": "voted",
+      "reviewer_4": "abstained"
+    }
+  },
+  "absolute": {
+    "status": "selected",
+    "reason": "threshold_met",
+    "winnerId": "solution_2",
+    "decision": {
+      "counts": {
+        "solution_1": 0,
+        "solution_2": 3,
+        "solution_3": 0
+      },
+      "eligible_reviewer_ids": [
+        "reviewer_1",
+        "reviewer_2",
+        "reviewer_3",
+        "reviewer_4"
+      ],
+      "valid_vote_count": 3,
+      "minimum_participants": 1,
+      "winner_element_id": "solution_2",
+      "reason": "threshold_met",
+      "status": "selected",
+      "abstained_reviewer_ids": [
+        "reviewer_4"
+      ],
+      "missing_reviewer_ids": [],
+      "closure_reason": "all_responses"
+    },
+    "solutionStatuses": {
+      "solution_1": "completed",
+      "solution_2": "completed",
+      "solution_3": "completed"
+    },
+    "reviewStatuses": {
+      "reviewer_1": "voted",
+      "reviewer_2": "voted",
+      "reviewer_3": "voted",
+      "reviewer_4": "abstained"
+    }
+  },
+  "absolute-boundary": {
+    "status": "no_decision",
+    "reason": "threshold_not_met",
+    "winnerId": null,
+    "decision": {
+      "counts": {
+        "solution_1": 1,
+        "solution_2": 2,
+        "solution_3": 0
+      },
+      "eligible_reviewer_ids": [
+        "reviewer_1",
+        "reviewer_2",
+        "reviewer_3",
+        "reviewer_4"
+      ],
+      "valid_vote_count": 3,
+      "minimum_participants": 1,
+      "winner_element_id": null,
+      "reason": "threshold_not_met",
+      "status": "no_decision",
+      "abstained_reviewer_ids": [
+        "reviewer_4"
+      ],
+      "missing_reviewer_ids": [],
+      "closure_reason": "all_responses"
+    },
+    "solutionStatuses": {
+      "solution_1": "completed",
+      "solution_2": "completed",
+      "solution_3": "completed"
+    },
+    "reviewStatuses": {
+      "reviewer_1": "voted",
+      "reviewer_2": "voted",
+      "reviewer_3": "voted",
+      "reviewer_4": "abstained"
+    }
+  },
+  "majority-boundary": {
+    "status": "no_decision",
+    "reason": "threshold_not_met",
+    "winnerId": null,
+    "decision": {
+      "counts": {
+        "solution_1": 1,
+        "solution_2": 3
+      },
+      "eligible_reviewer_ids": [
+        "reviewer_1",
+        "reviewer_2",
+        "reviewer_3",
+        "reviewer_4"
+      ],
+      "valid_vote_count": 4,
+      "minimum_participants": 1,
+      "winner_element_id": null,
+      "reason": "threshold_not_met",
+      "status": "no_decision",
+      "abstained_reviewer_ids": [],
+      "missing_reviewer_ids": [],
+      "closure_reason": "all_responses"
+    },
+    "solutionStatuses": {
+      "solution_1": "completed",
+      "solution_2": "completed"
+    },
+    "reviewStatuses": {
+      "reviewer_1": "voted",
+      "reviewer_2": "voted",
+      "reviewer_3": "voted",
+      "reviewer_4": "voted"
+    }
+  },
+  "unanimity": {
+    "status": "selected",
+    "reason": "threshold_met",
+    "winnerId": "solution_2",
+    "decision": {
+      "counts": {
+        "solution_1": 0,
+        "solution_2": 2,
+        "solution_3": 0
+      },
+      "eligible_reviewer_ids": [
+        "reviewer_1",
+        "reviewer_2",
+        "reviewer_3"
+      ],
+      "valid_vote_count": 2,
+      "minimum_participants": 1,
+      "winner_element_id": "solution_2",
+      "reason": "threshold_met",
+      "status": "selected",
+      "abstained_reviewer_ids": [
+        "reviewer_3"
+      ],
+      "missing_reviewer_ids": [],
+      "closure_reason": "all_responses"
+    },
+    "solutionStatuses": {
+      "solution_1": "completed",
+      "solution_2": "completed",
+      "solution_3": "completed"
+    },
+    "reviewStatuses": {
+      "reviewer_1": "voted",
+      "reviewer_2": "voted",
+      "reviewer_3": "abstained"
+    }
+  },
+  "absolute-unanimity": {
+    "status": "selected",
+    "reason": "threshold_met",
+    "winnerId": "solution_2",
+    "decision": {
+      "counts": {
+        "solution_1": 0,
+        "solution_2": 3,
+        "solution_3": 0
+      },
+      "eligible_reviewer_ids": [
+        "reviewer_1",
+        "reviewer_2",
+        "reviewer_3"
+      ],
+      "valid_vote_count": 3,
+      "minimum_participants": 1,
+      "winner_element_id": "solution_2",
+      "reason": "threshold_met",
+      "status": "selected",
+      "abstained_reviewer_ids": [],
+      "missing_reviewer_ids": [],
+      "closure_reason": "all_responses"
+    },
+    "solutionStatuses": {
+      "solution_1": "completed",
+      "solution_2": "completed",
+      "solution_3": "completed"
+    },
+    "reviewStatuses": {
+      "reviewer_1": "voted",
+      "reviewer_2": "voted",
+      "reviewer_3": "voted"
+    }
+  },
+  "leader": {
+    "status": "selected",
+    "reason": "leader_choice",
+    "winnerId": "solution_2",
+    "decision": {
+      "counts": {
+        "solution_1": 0,
+        "solution_2": 1,
+        "solution_3": 0
+      },
+      "eligible_reviewer_ids": [
+        "reviewer_2"
+      ],
+      "valid_vote_count": 1,
+      "minimum_participants": 1,
+      "winner_element_id": "solution_2",
+      "reason": "leader_choice",
+      "status": "selected",
+      "abstained_reviewer_ids": [],
+      "missing_reviewer_ids": [],
+      "closure_reason": "all_responses"
+    },
+    "solutionStatuses": {
+      "solution_1": "completed",
+      "solution_2": "completed",
+      "solution_3": "completed"
+    },
+    "reviewStatuses": {
+      "reviewer_1": "voted",
+      "reviewer_2": "voted",
+      "reviewer_3": "voted"
+    }
+  },
+  "leader-missing": {
+    "status": "incomplete",
+    "reason": "awaiting_reviewers",
+    "winnerId": null,
+    "decision": {
+      "counts": {
+        "solution_1": 0,
+        "solution_2": 0,
+        "solution_3": 0
+      },
+      "eligible_reviewer_ids": [
+        "reviewer_2"
+      ],
+      "valid_vote_count": 0,
+      "minimum_participants": 1,
+      "winner_element_id": null,
+      "reason": "awaiting_reviewers",
+      "status": "pending",
+      "abstained_reviewer_ids": [],
+      "missing_reviewer_ids": [
+        "reviewer_2"
+      ],
+      "closure_reason": null
+    },
+    "solutionStatuses": {
+      "solution_1": "completed",
+      "solution_2": "completed",
+      "solution_3": "completed"
+    },
+    "reviewStatuses": {
+      "reviewer_1": "voted",
+      "reviewer_2": "invalid",
+      "reviewer_3": "voted"
+    }
+  },
+  "tie": {
+    "status": "no_decision",
+    "reason": "tie",
+    "winnerId": null,
+    "decision": {
+      "counts": {
+        "solution_1": 1,
+        "solution_2": 1
+      },
+      "eligible_reviewer_ids": [
+        "reviewer_1",
+        "reviewer_2"
+      ],
+      "valid_vote_count": 2,
+      "minimum_participants": 2,
+      "winner_element_id": null,
+      "reason": "tie",
+      "status": "no_decision",
+      "abstained_reviewer_ids": [],
+      "missing_reviewer_ids": [],
+      "closure_reason": "all_responses"
+    },
+    "solutionStatuses": {
+      "solution_1": "completed",
+      "solution_2": "completed"
+    },
+    "reviewStatuses": {
+      "reviewer_1": "voted",
+      "reviewer_2": "voted"
+    }
+  },
+  "participation": {
+    "status": "no_decision",
+    "reason": "insufficient_participation",
+    "winnerId": null,
+    "decision": {
+      "counts": {
+        "solution_1": 1,
+        "solution_2": 2,
+        "solution_3": 0
+      },
+      "eligible_reviewer_ids": [
+        "reviewer_1",
+        "reviewer_2",
+        "reviewer_3",
+        "reviewer_4"
+      ],
+      "valid_vote_count": 3,
+      "minimum_participants": 4,
+      "winner_element_id": null,
+      "reason": "insufficient_participation",
+      "status": "no_decision",
+      "abstained_reviewer_ids": [
+        "reviewer_4"
+      ],
+      "missing_reviewer_ids": [],
+      "closure_reason": "all_responses"
+    },
+    "solutionStatuses": {
+      "solution_1": "completed",
+      "solution_2": "completed",
+      "solution_3": "completed"
+    },
+    "reviewStatuses": {
+      "reviewer_1": "voted",
+      "reviewer_2": "voted",
+      "reviewer_3": "voted",
+      "reviewer_4": "abstained"
+    }
+  },
+  "missing": {
+    "status": "incomplete",
+    "reason": "awaiting_reviewers",
+    "winnerId": null,
+    "decision": {
+      "counts": {
+        "solution_1": 0,
+        "solution_2": 2,
+        "solution_3": 0
+      },
+      "eligible_reviewer_ids": [
+        "reviewer_1",
+        "reviewer_2",
+        "reviewer_3",
+        "reviewer_4",
+        "reviewer_5"
+      ],
+      "valid_vote_count": 2,
+      "minimum_participants": 1,
+      "winner_element_id": null,
+      "reason": "awaiting_reviewers",
+      "status": "pending",
+      "abstained_reviewer_ids": [
+        "reviewer_5"
+      ],
+      "missing_reviewer_ids": [
+        "reviewer_3",
+        "reviewer_4"
+      ],
+      "closure_reason": null
+    },
+    "solutionStatuses": {
+      "solution_1": "completed",
+      "solution_2": "completed",
+      "solution_3": "completed"
+    },
+    "reviewStatuses": {
+      "reviewer_1": "voted",
+      "reviewer_2": "voted",
+      "reviewer_3": "invalid",
+      "reviewer_4": "failed",
+      "reviewer_5": "abstained"
+    }
+  },
+  "all-abstain": {
+    "status": "no_decision",
+    "reason": "insufficient_participation",
+    "winnerId": null,
+    "decision": {
+      "counts": {
+        "solution_1": 0,
+        "solution_2": 0
+      },
+      "eligible_reviewer_ids": [
+        "reviewer_1",
+        "reviewer_2"
+      ],
+      "valid_vote_count": 0,
+      "minimum_participants": 1,
+      "winner_element_id": null,
+      "reason": "insufficient_participation",
+      "status": "no_decision",
+      "abstained_reviewer_ids": [
+        "reviewer_1",
+        "reviewer_2"
+      ],
+      "missing_reviewer_ids": [],
+      "closure_reason": "all_responses"
+    },
+    "solutionStatuses": {
+      "solution_1": "completed",
+      "solution_2": "completed"
+    },
+    "reviewStatuses": {
+      "reviewer_1": "abstained",
+      "reviewer_2": "abstained"
+    }
+  },
+  "partial": {
+    "status": "selected",
+    "reason": "threshold_met",
+    "winnerId": "solution_2",
+    "decision": {
+      "counts": {
+        "solution_2": 1,
+        "solution_3": 0
+      },
+      "eligible_reviewer_ids": [
+        "reviewer_1"
+      ],
+      "valid_vote_count": 1,
+      "minimum_participants": 1,
+      "winner_element_id": "solution_2",
+      "reason": "threshold_met",
+      "status": "selected",
+      "abstained_reviewer_ids": [],
+      "missing_reviewer_ids": [],
+      "closure_reason": "all_responses"
+    },
+    "solutionStatuses": {
+      "solution_1": "failed",
+      "solution_2": "completed",
+      "solution_3": "completed"
+    },
+    "reviewStatuses": {
+      "reviewer_1": "voted"
+    }
+  },
+  "generation-failed": {
+    "status": "failed",
+    "reason": "Fewer than two solution agents returned an answer",
+    "winnerId": null,
+    "decision": null,
+    "solutionStatuses": {
+      "solution_1": "failed",
+      "solution_2": "completed"
+    },
+    "reviewStatuses": {}
+  }
+}

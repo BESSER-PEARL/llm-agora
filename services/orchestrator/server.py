@@ -2,8 +2,9 @@
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from services.orchestrator.demo import DemoError, execute_demo_run
 from services.orchestrator.engine_bridge import engine_status
-from services.orchestrator.models import ConnectionRequest, RunRequest
+from services.orchestrator.models import ConnectionRequest, DemoRunRequest, RunRequest
 from services.orchestrator.providers import PROVIDERS, ProviderError, list_models
 from services.orchestrator.run import execute_run
 
@@ -39,3 +40,17 @@ async def run(request: RunRequest):
         raise HTTPException(status_code=400, detail=str(error)) from None
     except (ValueError, ImportError):
         raise HTTPException(status_code=503, detail="The decision engine could not evaluate this run") from None
+
+@app.post("/api/demo/runs")
+async def demo_run(request: DemoRunRequest):
+    engine = engine_status()
+    if not engine["available"]:
+        raise HTTPException(status_code=503, detail="The choice-voting engine is not installed")
+    try:
+        result = await execute_demo_run(request)
+    except DemoError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    except (ValueError, ImportError):
+        raise HTTPException(status_code=503, detail="The decision engine could not evaluate this demo run") from None
+    return {**result, "execution": {"mode": "demo", "scenarioId": request.scenarioId,
+                                   "engineVersion": engine["version"]}}
