@@ -10,7 +10,26 @@ PROVIDERS = {
     "litellm": {"name": "LiteLLM", "url": os.getenv("LITELLM_BASE_URL", "http://127.0.0.1:4000").rstrip("/"), "keyRequired": False},
 }
 
+# Exact, documented text-model IDs only. Discovery is not a capability check.
+# Unknown models keep prompt-only JSON, explicitly reported in review attempts.
+OPENAI_STRUCTURED_REVIEW_MODELS = frozenset({
+    "gpt-4o", "gpt-4o-2024-08-06", "gpt-4o-2024-11-20",
+    "gpt-4o-mini", "gpt-4o-mini-2024-07-18",
+    "gpt-4.1", "gpt-4.1-2025-04-14",
+    "gpt-4.1-mini", "gpt-4.1-mini-2025-04-14",
+    "gpt-4.1-nano", "gpt-4.1-nano-2025-04-14",
+})
+
+
+def review_format(provider: str, model: str) -> str:
+    return "json_schema" if provider == "openai" and model in OPENAI_STRUCTURED_REVIEW_MODELS else "prompt_json"
+
+
 class ProviderError(ValueError):
+    pass
+
+
+class ProviderRefusal(ProviderError):
     pass
 
 def validate_credentials(provider: str, key: str) -> None:
@@ -72,20 +91,39 @@ async def complete(client: httpx.AsyncClient, provider: str, model: str, key: st
                    prompt: str, instructions: str, *, reviewer: bool = False) -> str:
     limit = 1000 if reviewer else 2400
     if provider == "openai":
-        data = await _request(client, provider, "/v1/responses", key,
-            {"model": model, "input": prompt, "instructions": instructions,
-             "max_output_tokens": limit, "store": False})
+        payload = {"model": model, "input": prompt, "instructions": instructions,
+                   "max_output_tokens": limit, "store": False}
+        if reviewer and review_format(provider, model) == "json_schema":
+            # Keep semantic limits/available IDs in local validation. This uses
+            # the small common strict-schema subset, not Chat Completions syntax.
+            payload["text"] = {"format": {"type": "json_schema", "name": "review_choice", "strict": True,
+                "schema": {"type": "object", "properties": {
+                    "candidateId": {"type": ["string", "null"]}, "rationale": {"type": "string"}},
+                    "required": ["candidateId", "rationale"], "additionalProperties": False}}}
+        data = await _request(client, provider, "/v1/responses", key, payload)
         if data.get("status") != "completed":
             raise ProviderError("OpenAI returned an incomplete response")
         output = data.get("output", [])
         if not isinstance(output, list):
             raise ProviderError("OpenAI returned an invalid answer")
+        for item in output:
+            if not isinstance(item, dict):
+                raise ProviderError("OpenAI returned an invalid answer")
+            if item.get("type") == "message" and item.get("status", "completed") != "completed":
+                raise ProviderError("OpenAI returned an incomplete response")
+            content = item.get("content", [])
+            if not isinstance(content, list):
+                raise ProviderError("OpenAI returned an invalid answer")
+            if any(isinstance(part, dict) and part.get("type") == "refusal" for part in content):
+                raise ProviderRefusal("OpenAI refused the request")
         text = "\n".join(_parts(item.get("content", []), "output_text")
                          for item in output if isinstance(item, dict))
     elif provider == "anthropic":
         data = await _request(client, provider, "/v1/messages", key,
             {"model": model, "max_tokens": limit, "system": instructions,
              "messages": [{"role": "user", "content": prompt}]})
+        if data.get("stop_reason") == "refusal":
+            raise ProviderRefusal("Anthropic refused the request")
         if data.get("stop_reason") not in ("end_turn", "stop_sequence"):
             raise ProviderError("Anthropic returned an incomplete response")
         text = _parts(data.get("content", []), "text")
@@ -105,6 +143,8 @@ async def complete(client: httpx.AsyncClient, provider: str, model: str, key: st
         if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict) or choices[0].get("finish_reason") != "stop":
             raise ProviderError("LiteLLM returned an incomplete response")
         message = choices[0].get("message")
+        if isinstance(message, dict) and message.get("refusal"):
+            raise ProviderRefusal("LiteLLM refused the request")
         text = message.get("content", "") if isinstance(message, dict) else ""
     if not isinstance(text, str) or not text.strip() or len(text) > 30000:
         raise ProviderError("The model returned an empty or oversized answer")
