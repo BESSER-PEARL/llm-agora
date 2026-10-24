@@ -3,7 +3,9 @@ import { Check, Clipboard, KeyRound, LoaderCircle, MessagesSquare, Moon, Play, S
 import { buildConfig, resizeAgents, type Agent, type Model, type Output, type Provider, type RunResult, type Strategy } from './run'
 import WinnerPage from './WinnerPage'
 import ReviewerRetryDialog from './ReviewerRetryDialog'
-import { outputName } from './result'
+import ReviewerList from './ReviewerList'
+import DecisionDetails from './DecisionDetails'
+import { describeOutcome, outputName } from './result'
 import { createApiClient, initialProviders, offlineProviders, type Connection } from './api'
 import { defaultOfflineScenario, offlineEnabled, offlineModels, offlineScenarios, type OfflineScenario } from './offline'
 const defaultCriteria = 'Choose the answer that best addresses the question. Assess accuracy, feasibility, relevant detail, and uncertainty. Explain your choice.'
@@ -201,12 +203,7 @@ function App() {
 
   const connection = providers.find((item) => item.id === provider)
   const names = outputName
-  const reason = result?.status === 'incomplete' ? 'An eligible reviewer did not return a valid choice.'
-    : result?.status === 'awaiting_review_confirmation' ? 'This run has not been finalized.'
-    : result?.reason === 'tie' ? 'The highest vote count is tied.'
-    : result?.reason === 'insufficient_participation' ? 'Too few eligible reviewers selected an answer.'
-    : result?.reason === 'threshold_not_met' ? 'No answer met the required vote share.'
-    : result?.status === 'failed' ? result.reason : ''
+  const outcome = result ? describeOutcome(result) : null
 
   const answer = (output: Output) => <article className="answer-item" key={output.id}>
     <div className="item-heading"><div><strong>{names(output.id)}</strong><span>{providers.find((provider) => provider.id === output.provider)?.name}: {output.model}</span></div>
@@ -239,7 +236,7 @@ function App() {
       </div>
       <p id="offline-description">{scenario.description} Edited setups must match the preset.</p>
     </section>}
-    <p className="sr-only" role="status">{result?.winner ? `Run complete. ${names(result.winner.id)} selected.` : ''}</p>
+    <p className="sr-only" role="status" aria-atomic="true">{!running ? outcome?.announcement : ''}</p>
     <main>
       {page === 'result' && result?.winner ? <WinnerPage result={result} providers={providers} onBack={backToSetup} /> : <>
       <form onSubmit={run} noValidate>
@@ -285,17 +282,17 @@ function App() {
           : strategy === 'absolute_majority'
           ? 'The answer with the most votes must exceed the threshold among all reviewers, including those who abstain. Ties have no winner.'
           : 'The selected leader chooses the winning answer. Other reviews are advisory. Without a valid choice from the leader, no winner is selected.'}</p>
-        {busy && <p className="run-status" role="status">{pending ? 'Waiting for your reviewer retry decision.' : offline ? 'Evaluating artificial responses with the governance engine...' : 'Generating answers and reviewer choices...'}</p>}
+        {busy && <p className="run-status" role="status">{pending ? 'Waiting for your reviewer retry decision.' : result?.continuation ? 'Finalizing reviewer results...' : offline ? 'Evaluating artificial responses with the governance engine...' : 'Generating answers and reviewer choices...'}</p>}
         {error && <p className="error-text" role="alert">{error}</p>}
         {error && result?.continuation && !busy && <button type="button" className="plain-button"
           onClick={() => decideRetry(false, result)}>Continue without retry</button>}
       </form>
       {result?.winner && <div className="previous-result"><span>An answer was selected for this setup.</span>
         <button className="plain-button" type="button" onClick={showResult}>View selected answer</button></div>}
-      {result && !result.winner && <section className="results" aria-label="Run result">
-        <div className="results-heading"><h2 ref={resultHeading} tabIndex={-1}>{result.status === 'awaiting_review_confirmation' ? 'Awaiting final result' : 'No winner'}</h2>
-          <span className={result.winner ? 'status selected' : 'status unresolved'}>{result.winner ? 'Selected' : 'Unresolved'}</span></div>
-        {reason && <p className="outcome-reason">{reason}</p>}
+      {result && !result.winner && outcome && <section className="results" aria-label="Run result" aria-describedby="outcome-description">
+        <div className="results-heading"><h2 ref={resultHeading} tabIndex={-1}>{outcome.title}</h2>
+          <span className={`status ${result.status === 'failed' ? 'status-failed' : result.status === 'no_decision' ? 'status-neutral' : 'unresolved'}`}>{outcome.label}</span></div>
+        <p id="outcome-description" className="outcome-reason">{outcome.explanation}</p>
         <div className="tabs" role="tablist" aria-label="Result views">
           {([['outcome', 'Outcome'], ['answers', `Answers (${result.solutions.length})`], ['reviews', `Reviews (${result.reviews.length})`]] as const).map(([id, label]) =>
             <button type="button" key={id} role="tab" id={`tab-${id}`} aria-selected={tab === id} aria-controls={`panel-${id}`}
@@ -312,20 +309,12 @@ function App() {
               }}>{label}</button>)}
         </div>
         <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
-          {tab === 'outcome' && (result.winner ? answer(result.winner) : <p className="empty-result">No answer was selected.</p>)}
+          {tab === 'outcome' && (result.decision ? <DecisionDetails result={result} /> : <p className="empty-result">
+            {result.status === 'failed' ? 'Open Answers to inspect the solution responses.' : 'Answers and reviewer responses are preserved.'}
+          </p>)}
           {tab === 'answers' && <div className="output-list">{result.solutions.map(answer)}</div>}
-          {tab === 'reviews' && <div className="output-list">{result.reviews.map((review) => <article className="review-item" key={review.id}>
-            <div className="item-heading"><div><strong>{names(review.id)}</strong><span>{providers.find((provider) => provider.id === review.provider)?.name}: {review.model}</span></div>
-              <span className="review-choice">{review.candidateId ? names(review.candidateId) : review.status === 'abstained' ? 'Abstained' : 'No valid choice'}</span></div>
-            <p>{review.rationale ?? review.error}</p></article>)}</div>}
+          {tab === 'reviews' && <ReviewerList result={result} providers={providers} />}
         </div>
-        {result.decision && <details className="decision-details"><summary>Decision details</summary>
-          <div className="decision-summary"><span>{result.decision.valid_vote_count} valid choices / minimum {result.decision.minimum_participants}</span>
-            <span>{result.decision.closure_reason === 'all_responses' ? 'All eligible reviewers responded' : 'Incomplete ballot'}</span></div>
-          <table><thead><tr><th>Answer</th><th>Votes</th></tr></thead><tbody>
-            {Object.entries(result.decision.counts).map(([id, count]) => <tr key={id}><td>{names(id)}</td><td>{count}</td></tr>)}
-          </tbody></table>
-        </details>}
       </section>}
       </>}
     </main>

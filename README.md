@@ -38,6 +38,8 @@ Solutions are generated once and every reviewer runs once. If any completed revi
 
 The sun/moon button switches between light and dark mode. On your first visit the app follows your system appearance; an explicit choice is remembered locally. BESSER branding and the Sora font are served with the app, without external font requests.
 
+Results distinguish **Answer generation failed** (too few answers to review), **Review incomplete** (the engine remains pending because eligible reviews are missing), and **No answer selected** (a closed ballot with a tie, an unmet threshold, or insufficient participation). Missing reviews and explicit abstentions are listed separately using the engine's results. Review cards distinguish invalid responses and failed requests, and identify the leader and advisory reviewers. Once the configured reviewer attempts finish, an incomplete run does not collect further reviews. A pending ballot is not shown as closed or expired.
+
 Supported connections are OpenAI, Anthropic, Ollama, and an OpenAI-compatible LiteLLM proxy. Ollama defaults to `http://127.0.0.1:11434`; LiteLLM defaults to `http://127.0.0.1:4000`. Administrators can set `OLLAMA_BASE_URL` or `LITELLM_BASE_URL` before starting the API. Hosted providers need API keys. Running models can incur provider charges.
 
 API keys live in browser memory and are not stored in localStorage, sessionStorage, continuation state, run results, or application logs. Initial requests include keys for the configured agents; approved retries resend only keys for the affected reviewers' providers. Continuing without retry sends no keys. Refreshing disconnects providers. Keys are sent only to their matching configured provider; a configured proxy may keep its own logs.

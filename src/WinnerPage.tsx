@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Check, Clipboard } from 'lucide-react'
 import type { Output, Provider, RunResult } from './run'
 import { explainWinner, outputName, voteLabel } from './result'
+import ReviewerList from './ReviewerList'
 
 export default function WinnerPage({ result, providers, onBack }: {
   result: RunResult
@@ -64,12 +65,7 @@ export default function WinnerPage({ result, providers, onBack }: {
     </section>}
 
     <details className="result-disclosure reviewer-details"><summary>Reviewer choices ({result.reviews.length})</summary>
-      <div className="output-list">{result.reviews.map(review => <article className="review-item" key={review.id}>
-        <div className="item-heading"><div><strong>{outputName(review.id)}{leaderDriven && <span className="reviewer-role">{review.id === leaderId ? 'Leader' : 'Advisory'}</span>}</strong>
-          <span>{modelName(review)}</span></div><span className="review-choice">{review.candidateId ? outputName(review.candidateId)
-            : review.status === 'abstained' ? 'Abstained' : review.status === 'invalid' ? 'Invalid choice' : 'Review failed'}</span></div>
-        <p>{review.rationale ?? review.error}</p>
-      </article>)}</div>
+      <ReviewerList result={result} providers={providers} />
     </details>
     {unavailable.length > 0 && <details className="result-disclosure"><summary>Unavailable answers ({unavailable.length})</summary>
       <div className="output-list">{unavailable.map(output => <article className="answer-item" key={output.id}>
