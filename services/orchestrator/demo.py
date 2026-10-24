@@ -2,9 +2,9 @@
 import json
 from pathlib import Path
 
-from services.orchestrator.models import DemoRunRequest, RunConfig
+from services.orchestrator.models import ContinueDemoRunRequest, DemoRunRequest, RunConfig
 from services.orchestrator.providers import ProviderError
-from services.orchestrator.run import execute_workflow
+from services.orchestrator.run import continue_workflow, execute_workflow, take_continuation
 
 SCENARIOS = {item["id"]: item for item in json.loads(
     (Path(__file__).resolve().parents[2] / "fixtures/demo/scenarios.json").read_text(encoding="utf-8"))}
@@ -12,7 +12,16 @@ SCENARIOS = {item["id"]: item for item in json.loads(
 class DemoError(ValueError):
     pass
 
-async def execute_demo_run(request: DemoRunRequest) -> dict:
+def _response_source(scenario, *, recovery=False):
+    async def complete(agent, prompt, instructions, reviewer):
+        output = scenario["outputs"][agent.id]
+        if "error" in output:
+            raise ProviderError(output["error"])
+        return output.get("retryText", output["text"]) if recovery else output["text"]
+    return complete
+
+
+async def execute_demo_run(request: DemoRunRequest, *, engine_version=None) -> dict:
     scenario = SCENARIOS.get(request.scenarioId)
     if scenario is None:
         raise DemoError("Unknown demo scenario")
@@ -21,10 +30,15 @@ async def execute_demo_run(request: DemoRunRequest) -> dict:
     if scenario.get("requestError"):
         raise DemoError(scenario["requestError"])
 
-    async def complete(agent, prompt, instructions, reviewer):
-        output = scenario["outputs"][agent.id]
-        if "error" in output:
-            raise ProviderError(output["error"])
-        return output["text"]
+    return await execute_workflow(request.config, _response_source(scenario), mode="demo",
+        execution={"mode": "demo", "scenarioId": request.scenarioId, "engineVersion": engine_version})
 
-    return await execute_workflow(request.config, complete)
+
+async def continue_demo_run(token: str, request: ContinueDemoRunRequest) -> dict:
+    state = take_continuation(token, "demo")
+    if not request.retry:
+        return await continue_workflow(state, retry=False)
+    scenario = SCENARIOS.get(state.execution["scenarioId"])
+    if scenario is None:
+        raise DemoError("Unknown demo scenario")
+    return await continue_workflow(state, _response_source(scenario, recovery=True), retry=True)

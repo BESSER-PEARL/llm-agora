@@ -14,6 +14,7 @@ export type ApiClient = {
   health: () => Promise<Health>
   models: (provider: Provider, key: string) => Promise<{ models: Model[] }>
   run: (config: RunConfig, credentials: Partial<Record<Provider, string>>) => Promise<RunResult>
+  continueRun: (pending: RunResult, retry: boolean, credentials: Partial<Record<Provider, string>>) => Promise<RunResult>
 }
 async function request<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(path, body === undefined ? undefined : {
@@ -24,6 +25,17 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
   return data
 }
 const delay = () => new Promise<void>(resolve => setTimeout(resolve, offlineDelayMs))
+const neededCredentials = (providers: Provider[], credentials: Partial<Record<Provider, string>>) =>
+  Object.fromEntries([...new Set(providers)].filter(provider => credentials[provider] !== undefined)
+    .map(provider => [provider, credentials[provider]]))
+
+function continueRun(offline: boolean, pending: RunResult, retry: boolean, credentials: Partial<Record<Provider, string>>) {
+  if (!pending.continuation) return Promise.reject(new Error('This run has no pending reviewer decision.'))
+  const { token, reviewerIds } = pending.continuation
+  const body = offline || !retry ? { retry } : { retry, credentials: neededCredentials(
+    pending.config.reviewers.filter(agent => reviewerIds.includes(agent.id)).map(agent => agent.provider), credentials) }
+  return request<RunResult>(`/api/${offline ? 'demo/' : ''}runs/${encodeURIComponent(token)}/continue`, body)
+}
 
 // Demo discovery is artificial. Runs use the real local engine endpoint and
 // never fall back to authored outcomes or the live-provider endpoint.
@@ -50,10 +62,13 @@ export function createApiClient(offline: boolean, getScenario: () => OfflineScen
       if (scenario.requestError) throw new Error(scenario.requestError)
       return request<RunResult>('/api/demo/runs', { scenarioId: scenario.id, config })
     },
+    continueRun: (pending, retry, credentials) => continueRun(true, pending, retry, credentials),
   }
   return {
     health: () => request<Health>('/api/health'),
     models: (provider, key) => request<{ models: Model[] }>('/api/models', { provider, key }),
-    run: (config, credentials) => request<RunResult>('/api/runs', { config, credentials }),
+    run: (config, credentials) => request<RunResult>('/api/runs', { config, credentials: neededCredentials(
+      [...config.solutions, ...config.reviewers].map(agent => agent.provider), credentials) }),
+    continueRun: (pending, retry, credentials) => continueRun(false, pending, retry, credentials),
   }
 }

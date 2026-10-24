@@ -105,6 +105,9 @@ th { color: var(--muted); font-weight: 500; }
 .connection-dialog { padding: 22px; width: min(440px,calc(100% - 32px)); max-height: calc(100% - 48px); overflow: auto; border: 1px solid var(--border); border-radius: 8px; color: var(--text); background: var(--surface); box-shadow: 0 12px 36px var(--shadow); }
 .connection-dialog::backdrop { background: var(--backdrop); }
 .dialog-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+.reviewer-retry-dialog p { font-size: 14px; line-height: 1.7; }
+.reviewer-retry-dialog .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.reviewer-retry-dialog .dialog-actions .primary-button { margin-top: 0; }
 .connection-dialog form { display: grid; gap: 10px; }
 .connection-dialog form label:not(:first-child) { margin-top: 8px; }
 .connection-dialog form .primary-button { margin-top: 9px; }

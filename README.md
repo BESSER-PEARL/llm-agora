@@ -34,11 +34,13 @@ Open the address printed by Vite, normally [http://127.0.0.1:5173/](http://127.0
 3. Choose 2-5 solution agents and 1-5 reviewers, with a model for each.
 4. Choose governance and its threshold or leader, then click **Run**. View the selected answer, all answers, and reviewer choices.
 
+Solutions are generated once and every reviewer runs once. If any completed reviewer responses cannot be validated, a confirmation dialog offers **Retry N reviewers** or **Continue without retry**. Retry asks only those reviewers once more, using the same models, question, criteria, and candidate answers plus formatting instructions. Successful answers and valid reviews are preserved. Continue, Escape, or closing the dialog finishes without retrying. Invalid reviews remain missing; only an explicitly validated `null` choice counts as abstention. Provider failures, refusals, and incomplete provider responses do not trigger this dialog. A second invalid response finishes without another prompt.
+
 The sun/moon button switches between light and dark mode. On your first visit the app follows your system appearance; an explicit choice is remembered locally. BESSER branding and the Sora font are served with the app, without external font requests.
 
 Supported connections are OpenAI, Anthropic, Ollama, and an OpenAI-compatible LiteLLM proxy. Ollama defaults to `http://127.0.0.1:11434`; LiteLLM defaults to `http://127.0.0.1:4000`. Administrators can set `OLLAMA_BASE_URL` or `LITELLM_BASE_URL` before starting the API. Hosted providers need API keys. Running models can incur provider charges.
 
-API keys live in browser memory, are passed to the local backend for each request, and are not stored in localStorage, sessionStorage, run results, or application logs. Refreshing disconnects providers. Keys are sent only to their matching configured provider; a configured proxy may keep its own logs.
+API keys live in browser memory and are not stored in localStorage, sessionStorage, continuation state, run results, or application logs. Initial requests include keys for the configured agents; approved retries resend only keys for the affected reviewers' providers. Continuing without retry sends no keys. Refreshing disconnects providers. Keys are sent only to their matching configured provider; a configured proxy may keep its own logs.
 
 ## Offline engine demo
 
@@ -46,11 +48,11 @@ Start the Python API as above, then run `npm run dev:offline` in the second term
 
 The demo supplies artificial solution answers and reviewer responses. Each Run sends the selected preset to `/api/demo/runs`, where the real Governance Decision Engine calculates the counts and outcome using the same policy compilation and review validation as live runs. The banner identifies the artificial model inputs and shows the engine version after a run. There is no predefined-result fallback if the API or engine fails.
 
-The 14 governance presets cover the four strategies, ties, abstentions, thresholds, missing reviews, and partial generation failure. A further preset checks the backend's insufficient-answer guard. The connection-error and request-error presets explicitly simulate communication failures; they do not evaluate a policy. Missing-review presets still produce incomplete runs, with no automatic resumption.
+The 14 governance presets cover the four strategies, ties, abstentions, thresholds, missing reviews, and partial generation failure. A further preset checks the backend's insufficient-answer guard. The connection-error and request-error presets explicitly simulate communication failures; they do not evaluate a policy. Invalid completed responses use the same confirmation flow with artificial recovery responses and no provider access. Reviews that are still missing after continuing or retrying produce incomplete runs.
 
 Choose a scenario, click **Run**, and inspect the result. **Reload preset** restores its fixed inputs after edits. Provider discovery in this mode is artificial and never calls a provider. **Exit demo** returns to live mode.
 
-Demo inputs live in `fixtures/demo/scenarios.json`. Independent expected outcomes live in `fixtures/demo/expected-results.json` and are used only by tests. This separates governance regressions from provider access and LLM-output problems.
+The **Leader: invalid choice** preset demonstrates a successful approved retry. **Reviews: invalid and failed** demonstrates an invalid recovery staying missing. Demo inputs live in `fixtures/demo/scenarios.json`, with optional `retryText` artificial recovery responses; otherwise the initial response repeats. Independent expected outcomes live in `fixtures/demo/expected-results.json` and are used only by tests; invalid-review expectations describe continuing without retry. This separates governance regressions from provider access and LLM-output problems.
 
 ## V1 boundary
 
@@ -65,14 +67,14 @@ Thresholds accept 0-100%. A tie never selects a winner, including at low thresho
 
 Only successful solution answers enter the ballot; at least two are required. Reviewers receive candidate IDs and original text, not provider identities or other reviewers' choices. The selected text is returned unchanged, not synthesized.
 
-This is a single-request, in-memory workflow. There is no durable history, job queue, automatic retry, browsing/URL-verification tool, or resumed ballot. The engine supports deadlines, but this app does not wait a day for missing reviewers: it reports the ballot as pending and the run as incomplete. Iterative consensus, fallback, and weighted choice remain out of scope. Agent weighting differs from declared vote value in the Boolean engine, so no generic weight control is exposed. See `.claude/governance-options-2026-10-09.md` for the contract audit and explicit choice extensions.
+Runs use an in-memory workflow with a single-use continuation when reviewer confirmation is needed. The backend retains the original inputs and validated choices, enforces the retry budget, and performs final engine evaluation. Pending continuations expire after 15 minutes; at most 32 are retained per API process, with older entries evicted when full. Restarting the API or refreshing the browser loses the ability to continue that run. Use a single API worker for this local prototype. There is no durable history, job queue, or browsing/URL-verification tool. The engine supports deadlines, but this app does not wait a day for missing reviewers: it reports the ballot as pending and the run as incomplete. Iterative consensus, fallback, and weighted choice remain out of scope. Agent weighting differs from declared vote value in the Boolean engine, so no generic weight control is exposed. See `.claude/governance-options-2026-10-09.md` for the contract audit and explicit choice extensions.
 
 ## Verify
 
 ```powershell
 npm test
 npm run build
-python -m pytest services/orchestrator/test_run.py services/orchestrator/test_demo.py -q
+python -m pytest services/orchestrator -q
 python -m pip check
 ```
 

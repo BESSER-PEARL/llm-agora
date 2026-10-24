@@ -2,11 +2,11 @@
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from services.orchestrator.demo import DemoError, execute_demo_run
+from services.orchestrator.demo import DemoError, continue_demo_run, execute_demo_run
 from services.orchestrator.engine_bridge import engine_status
-from services.orchestrator.models import ConnectionRequest, DemoRunRequest, RunRequest
+from services.orchestrator.models import ConnectionRequest, ContinueDemoRunRequest, ContinueRunRequest, DemoRunRequest, RunRequest
 from services.orchestrator.providers import PROVIDERS, ProviderError, list_models
-from services.orchestrator.run import execute_run
+from services.orchestrator.run import ContinuationError, continue_run, execute_run
 
 app = FastAPI(title="Governed answers", version="1.0")
 
@@ -47,10 +47,35 @@ async def demo_run(request: DemoRunRequest):
     if not engine["available"]:
         raise HTTPException(status_code=503, detail="The choice-voting engine is not installed")
     try:
-        result = await execute_demo_run(request)
+        result = await execute_demo_run(request, engine_version=engine["version"])
     except DemoError as error:
         raise HTTPException(status_code=400, detail=str(error)) from None
     except (ValueError, ImportError):
         raise HTTPException(status_code=503, detail="The decision engine could not evaluate this demo run") from None
-    return {**result, "execution": {"mode": "demo", "scenarioId": request.scenarioId,
-                                   "engineVersion": engine["version"]}}
+    return result
+
+@app.post("/api/runs/{token}/continue")
+async def resume_run(token: str, request: ContinueRunRequest):
+    if not engine_status()["available"]:
+        raise HTTPException(status_code=503, detail="The choice-voting engine is not installed")
+    try:
+        return await continue_run(token, request)
+    except ContinuationError as error:
+        raise HTTPException(status_code=410, detail=str(error)) from None
+    except ProviderError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    except (ValueError, ImportError):
+        raise HTTPException(status_code=503, detail="The decision engine could not evaluate this run") from None
+
+@app.post("/api/demo/runs/{token}/continue")
+async def resume_demo_run(token: str, request: ContinueDemoRunRequest):
+    if not engine_status()["available"]:
+        raise HTTPException(status_code=503, detail="The choice-voting engine is not installed")
+    try:
+        return await continue_demo_run(token, request)
+    except ContinuationError as error:
+        raise HTTPException(status_code=410, detail=str(error)) from None
+    except DemoError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    except (ValueError, ImportError):
+        raise HTTPException(status_code=503, detail="The decision engine could not evaluate this demo run") from None

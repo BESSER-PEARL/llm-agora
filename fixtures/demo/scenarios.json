@@ -577,7 +577,7 @@
   {
     "id": "leader-missing",
     "label": "Leader: invalid choice",
-    "description": "The leader returns an invalid choice; advisory votes do not select a winner.",
+    "description": "The leader's initial choice is invalid. Approving one retry recovers it; continuing leaves it missing. Advisory votes do not select a winner.",
     "config": {
       "schemaVersion": "1.0",
       "prompt": "Propose a practical plan for a small team to document its project.",
@@ -633,7 +633,8 @@
         "text": "{\"candidateId\": \"solution_1\", \"rationale\": \"I prefer the approach in Answer 1 for this team.\"}"
       },
       "reviewer_2": {
-        "text": "{\"candidateId\": \"unavailable_answer\", \"rationale\": \"Simulated invalid candidate choice.\"}"
+        "text": "{\"candidateId\": \"unavailable_answer\", \"rationale\": \"Simulated invalid candidate choice.\"}",
+        "retryText": "{\"candidateId\": \"solution_2\", \"rationale\": \"The plan names owners, includes a worked example, and leaves time for review.\"}"
       },
       "reviewer_3": {
         "text": "{\"candidateId\": \"solution_1\", \"rationale\": \"I prefer the approach in Answer 1 for this team.\"}"

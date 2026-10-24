@@ -1,18 +1,29 @@
 """Small end-to-end checks using the real engine and fake provider responses."""
+import asyncio
 import json
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from services.orchestrator import providers
+from services.orchestrator import providers, run
 from services.orchestrator.models import RunConfig
 from services.orchestrator.policy_compiler import compile_config
 from services.orchestrator.engine_bridge import open_ballot
 from services.orchestrator.server import app
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def clear_continuations():
+    run._continuations.clear()
+    yield
+    run._continuations.clear()
 
 def payload(solutions=3, reviewers=4):
     def agents(kind, count):
@@ -41,6 +52,14 @@ def fake_run(monkeypatch, choices, failed_solutions=()):
 
 def choice(candidate):
     return {"candidateId": candidate, "rationale": "Best fit for the criteria"}
+
+
+def decline_if_requested(result):
+    if "continuation" not in result:
+        return result
+    response = client.post(f"/api/runs/{result['continuation']['token']}/continue", json={"retry": False})
+    assert response.status_code == 200, response.text
+    return response.json()
 
 def test_plurality_policy_can_be_reloaded_without_a_strategy():
     configured = RunConfig.model_validate(payload(4, 5)["config"])
@@ -106,7 +125,7 @@ def test_tie_is_not_arbitrarily_resolved(monkeypatch):
 ])
 def test_failed_or_invalid_reviews_remain_missing_not_fake_abstentions(monkeypatch, invalid):
     fake_run(monkeypatch, [choice("solution_1"), invalid])
-    result = client.post("/api/runs", json=payload(2, 2)).json()
+    result = decline_if_requested(client.post("/api/runs", json=payload(2, 2)).json())
     assert result["status"] == "incomplete"
     assert result["decision"]["status"] == "pending"
     assert result["decision"]["valid_vote_count"] == 1
@@ -228,7 +247,7 @@ def test_leader_overrides_advisory_reviews_without_exposing_identity(monkeypatch
 def test_leader_abstention_or_failure_never_uses_advisory_votes(monkeypatch,leader_response):
     fake_run(monkeypatch,[choice('solution_1'),leader_response])
     body=payload(2,2); body['config'].update(strategy='leader_driven',leaderId='reviewer_2')
-    result=client.post('/api/runs',json=body).json()
+    result=decline_if_requested(client.post('/api/runs',json=body).json())
     assert result['winner'] is None
     assert result['status']==('no_decision' if isinstance(leader_response,dict) else 'incomplete')
 
@@ -251,7 +270,198 @@ def test_policy_parameters_rejected_before_model_calls(monkeypatch,changes):
 def test_threshold_policies_keep_invalid_reviews_missing(monkeypatch,strategy):
     fake_run(monkeypatch,[choice('solution_1'),'invalid'])
     body=payload(2,2); body['config']['strategy']=strategy
-    result=client.post('/api/runs',json=body).json()
+    result=decline_if_requested(client.post('/api/runs',json=body).json())
     assert result['status']=='incomplete'
     assert result['winner'] is None
     assert result['decision']['missing_reviewer_ids']==['reviewer_2']
+
+
+def test_invalid_completed_reviews_require_confirmation_after_the_whole_first_round(monkeypatch):
+    from governance.engine.choice_voting import ChoiceBallot
+    evaluate = ChoiceBallot.evaluate
+    evaluations = []
+    def track(ballot, **kwargs):
+        evaluations.append(ballot)
+        return evaluate(ballot, **kwargs)
+    monkeypatch.setattr(ChoiceBallot, "evaluate", track)
+    observed = fake_run(monkeypatch, ["invalid completed answer", choice("solution_1"),
+                                     providers.ProviderError("Request failed")])
+    initial = client.post("/api/runs", json=payload(2, 3)).json()
+    assert initial["status"] == "awaiting_review_confirmation"
+    assert initial["reason"] == "invalid_reviews"
+    assert initial["decision"] is None and initial["winner"] is None
+    assert initial["continuation"]["reviewerIds"] == ["reviewer_1"]
+    assert len(observed) == 5
+    assert [review["status"] for review in initial["reviews"]] == ["invalid", "voted", "failed"]
+    assert all(len(review["attempts"]) == 1 for review in initial["reviews"])
+    assert evaluations == []
+    final = decline_if_requested(initial)
+    assert len(evaluations) == 1
+    assert len(observed) == 5
+    assert final["decision"]["missing_reviewer_ids"] == ["reviewer_1", "reviewer_3"]
+    assert final["decision"]["abstained_reviewer_ids"] == []
+
+
+def test_approved_retry_only_calls_invalid_reviewers_and_preserves_server_owned_outputs(monkeypatch):
+    calls = []
+    counts = Counter()
+    invalid = "Private malformed reviewer output; do not replay this"
+    async def complete(http, provider, model, key, prompt, instructions, *, reviewer=False):
+        calls.append((provider, model, key, prompt, instructions, reviewer))
+        counts[model] += 1
+        if not reviewer:
+            return f"Original answer from {model}"
+        if model == "reviewer-3":
+            raise providers.ProviderRefusal("Reviewer refused the request")
+        if model in ("reviewer-2", "reviewer-4") and counts[model] == 1:
+            return invalid
+        return json.dumps(choice(None if model == "reviewer-5" else "solution_1"))
+    monkeypatch.setattr(providers, "complete", complete)
+    body = payload(2, 5)
+    for reviewer, provider in zip(body["config"]["reviewers"], ["openai", "anthropic", "ollama", "litellm", "openai"]):
+        reviewer["provider"] = provider
+    body["credentials"]["anthropic"] = "secret-first-anthropic"
+    initial = client.post("/api/runs", json=body).json()
+    assert initial["continuation"]["reviewerIds"] == ["reviewer_2", "reviewer_4"]
+    assert counts == {model: 1 for model in ["solution-1", "solution-2", *[f"reviewer-{i}" for i in range(1, 6)]]}
+    assert "sk-test-private" not in repr(run._continuations)
+    assert "secret-first-anthropic" not in repr(run._continuations)
+    assert invalid not in repr(run._continuations)
+    response = client.post(f"/api/runs/{initial['continuation']['token']}/continue",
+        json={"retry": True, "credentials": {"anthropic": "secret-retry-anthropic"}})
+    assert response.status_code == 200, response.text
+    final = response.json()
+    assert "continuation" not in final
+    assert final["id"] == initial["id"] and final["config"] == initial["config"]
+    assert final["solutions"] == initial["solutions"]
+    for index in (0, 2, 4):
+        assert final["reviews"][index] == initial["reviews"][index]
+    assert [call[1] for call in calls[7:]] == ["reviewer-2", "reviewer-4"]
+    for retried in calls[7:]:
+        original = next(call for call in calls[:7] if call[1] == retried[1])
+        assert retried[0:2] == original[0:2]
+        assert retried[3] == original[3]
+        assert retried[4].startswith(original[4]) and retried[4] != original[4]
+        assert invalid not in retried[3] + retried[4]
+        assert retried[2] == ("secret-retry-anthropic" if retried[0] == "anthropic" else "")
+    assert all(len(final["reviews"][i]["attempts"]) == 2 for i in (1, 3))
+    assert final["decision"]["missing_reviewer_ids"] == ["reviewer_3"]
+    assert final["decision"]["abstained_reviewer_ids"] == ["reviewer_5"]
+    assert final["decision"]["counts"] == {"solution_1": 3, "solution_2": 0}
+    assert "secret-" not in response.text and invalid not in response.text
+
+
+def test_declining_requires_no_credentials_or_provider_access(monkeypatch):
+    observed = fake_run(monkeypatch, [choice("solution_1"), "invalid"])
+    initial = client.post("/api/runs", json=payload(2, 2)).json()
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Declining crossed the provider boundary")
+    monkeypatch.setattr(providers, "complete", forbidden)
+    monkeypatch.setattr(providers, "validate_credentials", forbidden)
+    monkeypatch.setattr(httpx, "AsyncClient", forbidden)
+    final = decline_if_requested(initial)
+    assert final["solutions"] == initial["solutions"] and final["reviews"] == initial["reviews"]
+    assert final["decision"]["valid_vote_count"] == 1
+    assert final["decision"]["missing_reviewer_ids"] == ["reviewer_2"]
+    assert final["decision"]["abstained_reviewer_ids"] == []
+    assert len(observed) == 4 and "continuation" not in final
+
+
+def test_missing_retry_credentials_do_not_spend_the_attempt_or_prevent_declining(monkeypatch):
+    observed = fake_run(monkeypatch, ["invalid"])
+    initial = client.post("/api/runs", json=payload(2, 1)).json()
+    path = f"/api/runs/{initial['continuation']['token']}/continue"
+    response = client.post(path, json={"retry": True})
+    assert response.status_code == 400
+    assert len(observed) == 3
+    final = decline_if_requested(initial)
+    assert len(final["reviews"][0]["attempts"]) == 1
+    assert final["decision"]["missing_reviewer_ids"] == ["reviewer_1"]
+
+
+def test_one_approved_invalid_recovery_exhausts_the_budget(monkeypatch):
+    observed = fake_run(monkeypatch, ["still invalid"])
+    initial = client.post("/api/runs", json=payload(2, 1)).json()
+    path = f"/api/runs/{initial['continuation']['token']}/continue"
+    response = client.post(path, json={"retry": True, "credentials": payload()["credentials"]})
+    assert response.status_code == 200, response.text
+    final = response.json()
+    assert final["status"] == "incomplete" and "continuation" not in final
+    assert [attempt["status"] for attempt in final["reviews"][0]["attempts"]] == ["invalid", "invalid"]
+    assert final["decision"]["missing_reviewer_ids"] == ["reviewer_1"]
+    assert final["decision"]["abstained_reviewer_ids"] == []
+    assert client.post(path, json={"retry": True, "credentials": payload()["credentials"]}).status_code in (404, 410)
+    assert client.post(path, json={"retry": False}).status_code in (404, 410)
+    assert len(observed) == 4
+
+
+def test_parallel_confirmations_cannot_duplicate_a_provider_request(monkeypatch):
+    started, release = Event(), Event()
+    counts = Counter()
+    async def complete(http, provider, model, key, prompt, instructions, *, reviewer=False):
+        counts[model] += 1
+        if not reviewer:
+            return "Original answer"
+        if counts[model] == 1:
+            return "invalid"
+        started.set()
+        assert await asyncio.to_thread(release.wait, 5)
+        return json.dumps(choice("solution_1"))
+    monkeypatch.setattr(providers, "complete", complete)
+    initial = client.post("/api/runs", json=payload(2, 1)).json()
+    path = f"/api/runs/{initial['continuation']['token']}/continue"
+    body = {"retry": True, "credentials": payload()["credentials"]}
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        first = executor.submit(client.post, path, json=body)
+        try:
+            assert started.wait(5)
+            assert client.post(path, json=body).status_code in (404, 410)
+        finally:
+            release.set()
+        assert first.result(5).status_code == 200
+    assert counts == {"solution-1": 1, "solution-2": 1, "reviewer-1": 2}
+
+
+@pytest.mark.parametrize("extra", ["config", "reviews", "votes", "winner", "reviewerIds"])
+def test_continuation_rejects_client_supplied_authoritative_inputs(monkeypatch, extra):
+    fake_run(monkeypatch, ["invalid"])
+    initial = client.post("/api/runs", json=payload(2, 1)).json()
+    path = f"/api/runs/{initial['continuation']['token']}/continue"
+    response = client.post(path, json={"retry": True, extra: "private-untrusted-input"})
+    assert response.status_code == 422
+    assert "private-untrusted-input" not in response.text
+    assert decline_if_requested(initial)["decision"]["missing_reviewer_ids"] == ["reviewer_1"]
+
+
+@pytest.mark.parametrize("retry", ["true", "false", 1, 0, None])
+def test_continuation_requires_an_explicit_boolean_choice(monkeypatch, retry):
+    fake_run(monkeypatch, ["invalid"])
+    initial = client.post("/api/runs", json=payload(2, 1)).json()
+    path = f"/api/runs/{initial['continuation']['token']}/continue"
+    assert client.post(path, json={"retry": retry}).status_code == 422
+    assert decline_if_requested(initial)["status"] == "incomplete"
+
+
+def test_continuation_is_mode_scoped_and_cannot_be_reused_after_declining(monkeypatch):
+    fake_run(monkeypatch, ["invalid"])
+    initial = client.post("/api/runs", json=payload(2, 1)).json()
+    token = initial["continuation"]["token"]
+    assert client.post(f"/api/demo/runs/{token}/continue", json={"retry": True}).status_code in (404, 410)
+    decline_if_requested(initial)
+    assert client.post(f"/api/runs/{token}/continue", json={"retry": True}).status_code in (404, 410)
+
+
+def test_temporary_continuations_expire_and_have_a_bounded_capacity(monkeypatch):
+    fake_run(monkeypatch, ["invalid"])
+    now = [100.0]
+    monkeypatch.setattr(run, "monotonic", lambda: now[0])
+    monkeypatch.setattr(run, "MAX_CONTINUATIONS", 2)
+    first = client.post("/api/runs", json=payload(2, 1)).json()["continuation"]["token"]
+    second = client.post("/api/runs", json=payload(2, 1)).json()["continuation"]["token"]
+    third = client.post("/api/runs", json=payload(2, 1)).json()["continuation"]["token"]
+    assert len(run._continuations) == 2
+    assert client.post(f"/api/runs/{first}/continue", json={"retry": False}).status_code in (404, 410)
+    assert client.post(f"/api/runs/{second}/continue", json={"retry": False}).status_code == 200
+    now[0] += run.CONTINUATION_TTL_SECONDS + 1
+    assert client.post(f"/api/runs/{third}/continue", json={"retry": False}).status_code in (404, 410)
+    assert len(run._continuations) == 0

@@ -58,6 +58,15 @@ class DemoRunRequest(BaseModel):
     scenarioId: str = Field(min_length=1, max_length=80, pattern=r"^[a-z0-9-]+$")
     config: RunConfig
 
+class ContinueRunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    retry: bool = Field(strict=True)
+    credentials: dict[Provider, SecretStr] = Field(default_factory=dict, exclude=True)
+
+class ContinueDemoRunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    retry: bool = Field(strict=True)
+
 class ConnectionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     provider: Provider

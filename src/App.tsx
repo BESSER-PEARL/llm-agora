@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Check, Clipboard, KeyRound, LoaderCircle, MessagesSquare, Moon, Play, ShieldCheck, Sun, X } from 'lucide-react'
 import { buildConfig, resizeAgents, type Agent, type Model, type Output, type Provider, type RunResult, type Strategy } from './run'
 import WinnerPage from './WinnerPage'
+import ReviewerRetryDialog from './ReviewerRetryDialog'
 import { outputName } from './result'
 import { createApiClient, initialProviders, offlineProviders, type Connection } from './api'
 import { defaultOfflineScenario, offlineEnabled, offlineModels, offlineScenarios, type OfflineScenario } from './offline'
@@ -30,7 +31,10 @@ function App() {
   const [connecting, setConnecting] = useState(false)
   const [connectionError, setConnectionError] = useState('')
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [running, setBusy] = useState(false)
+  const [pending, setPending] = useState<RunResult | null>(null)
+  const decisionSent = useRef(false)
+  const busy = running || pending !== null
   const [result, setResult] = useState<RunResult | null>(null)
   const [page, setPage] = useState<'setup' | 'result'>('setup')
   const previousPage = useRef(page)
@@ -38,6 +42,7 @@ function App() {
   const [copied, setCopied] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
   const promptField = useRef<HTMLTextAreaElement>(null)
+  const resultHeading = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
     api.health().then((data) => setProviders(data.providers)).catch(failure => {
@@ -62,6 +67,10 @@ function App() {
     }
     previousPage.current = page
   }, [page])
+
+  useEffect(() => {
+    if (!busy && result && !result.winner && result.status !== 'awaiting_review_confirmation') resultHeading.current?.focus()
+  }, [busy, result])
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -145,6 +154,7 @@ function App() {
 
   async function run(event: FormEvent) {
     event.preventDefault()
+    if (busy) return
     setError('')
     if (!prompt.trim()) { setError('Enter a prompt.'); promptField.current?.focus(); return }
     let config
@@ -155,11 +165,32 @@ function App() {
     setResult(null)
     try {
       const completed = await api.run(config, credentials)
-      setResult(completed)
-      if (completed.winner) showResult()
-      else setTab('outcome')
+      receiveResult(completed)
     }
     catch (failure) { setError(failure instanceof Error ? failure.message : 'The run failed.') }
+    finally { setBusy(false) }
+  }
+
+  function receiveResult(completed: RunResult) {
+    setResult(completed)
+    if (completed.continuation) {
+      decisionSent.current = false
+      setPending(completed)
+    } else if (completed.winner) showResult()
+    else setTab('outcome')
+  }
+
+  async function decideRetry(retry: boolean, current = pending) {
+    if (!current || decisionSent.current) return
+    decisionSent.current = true
+    setPending(null)
+    setBusy(true)
+    setError('')
+    try { receiveResult(await api.continueRun(current, retry, credentials)) }
+    catch (failure) {
+      decisionSent.current = false
+      setError(failure instanceof Error ? failure.message : 'The reviewer decision could not be completed.')
+    }
     finally { setBusy(false) }
   }
 
@@ -171,6 +202,7 @@ function App() {
   const connection = providers.find((item) => item.id === provider)
   const names = outputName
   const reason = result?.status === 'incomplete' ? 'An eligible reviewer did not return a valid choice.'
+    : result?.status === 'awaiting_review_confirmation' ? 'This run has not been finalized.'
     : result?.reason === 'tie' ? 'The highest vote count is tied.'
     : result?.reason === 'insufficient_participation' ? 'Too few eligible reviewers selected an answer.'
     : result?.reason === 'threshold_not_met' ? 'No answer met the required vote share.'
@@ -244,7 +276,7 @@ function App() {
             </select>
           </div>}
         </div><button className="primary-button" type="submit" disabled={busy}>
-          {busy ? <LoaderCircle className="spin" size={17} /> : <Play size={16} />} {busy ? 'Running' : 'Run'}
+          {running ? <LoaderCircle className="spin" size={17} /> : <Play size={16} />} {pending ? 'Waiting for decision' : running ? 'Running' : 'Run'}
         </button></div>
         <p id="policy-help" className="policy-help">{strategy === 'plurality'
           ? 'The answer with the most votes wins, even with less than half of the votes. Every reviewer must choose an answer. A tie means no winner.'
@@ -253,13 +285,15 @@ function App() {
           : strategy === 'absolute_majority'
           ? 'The answer with the most votes must exceed the threshold among all reviewers, including those who abstain. Ties have no winner.'
           : 'The selected leader chooses the winning answer. Other reviews are advisory. Without a valid choice from the leader, no winner is selected.'}</p>
-        {busy && <p className="run-status" role="status">{offline ? 'Evaluating artificial responses with the governance engine...' : 'Generating answers and reviewer choices...'}</p>}
+        {busy && <p className="run-status" role="status">{pending ? 'Waiting for your reviewer retry decision.' : offline ? 'Evaluating artificial responses with the governance engine...' : 'Generating answers and reviewer choices...'}</p>}
         {error && <p className="error-text" role="alert">{error}</p>}
+        {error && result?.continuation && !busy && <button type="button" className="plain-button"
+          onClick={() => decideRetry(false, result)}>Continue without retry</button>}
       </form>
       {result?.winner && <div className="previous-result"><span>An answer was selected for this setup.</span>
         <button className="plain-button" type="button" onClick={showResult}>View selected answer</button></div>}
       {result && !result.winner && <section className="results" aria-label="Run result">
-        <div className="results-heading"><h2>{result.winner ? 'Selected answer' : 'No winner'}</h2>
+        <div className="results-heading"><h2 ref={resultHeading} tabIndex={-1}>{result.status === 'awaiting_review_confirmation' ? 'Awaiting final result' : 'No winner'}</h2>
           <span className={result.winner ? 'status selected' : 'status unresolved'}>{result.winner ? 'Selected' : 'Unresolved'}</span></div>
         {reason && <p className="outcome-reason">{reason}</p>}
         <div className="tabs" role="tablist" aria-label="Result views">
@@ -311,6 +345,7 @@ function App() {
         <button type="submit" className="primary-button" disabled={connecting}>{connecting && <LoaderCircle className="spin" size={16} />}{connecting ? 'Connecting' : 'Load models'}</button>
       </form>
     </dialog>
+    {pending?.continuation && <ReviewerRetryDialog count={pending.continuation.reviewerIds.length} onDecision={decideRetry} />}
   </div>
 }
 

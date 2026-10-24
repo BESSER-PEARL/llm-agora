@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from governance.engine.choice_voting import ChoiceBallot
 
-from services.orchestrator import providers, server
+from services.orchestrator import providers, run, server
 from services.orchestrator.demo import SCENARIOS
 
 EXPECTED = json.loads((Path(__file__).resolve().parents[2] / "fixtures/demo/expected-results.json").read_text(encoding="utf-8"))
@@ -19,8 +19,18 @@ client = TestClient(server.app)
 def payload(scenario_id="plurality"):
     return {"scenarioId": scenario_id, "config": deepcopy(SCENARIOS[scenario_id]["config"])}
 
+
+def decline_if_requested(result, *, demo=True):
+    if "continuation" not in result:
+        return result
+    prefix = "/api/demo/runs" if demo else "/api/runs"
+    response = client.post(f"{prefix}/{result['continuation']['token']}/continue", json={"retry": False})
+    assert response.status_code == 200, response.text
+    return response.json()
+
 @pytest.fixture(autouse=True)
 def no_provider_access(monkeypatch):
+    run._continuations.clear()
     complete = AsyncMock(side_effect=AssertionError("Demo called a live completion adapter"))
     network = AsyncMock(side_effect=AssertionError("Demo attempted an HTTP request"))
     monkeypatch.setattr(providers, "complete", complete)
@@ -28,6 +38,7 @@ def no_provider_access(monkeypatch):
     monkeypatch.setattr(httpx.AsyncClient, "send", network)
     yield
     network.assert_not_called()
+    run._continuations.clear()
 
 @pytest.mark.parametrize("scenario_id", EXPECTED)
 def test_demo_reproduces_the_authored_outcome_with_the_real_engine(monkeypatch, scenario_id):
@@ -41,6 +52,10 @@ def test_demo_reproduces_the_authored_outcome_with_the_real_engine(monkeypatch, 
     response = client.post("/api/demo/runs", json=payload(scenario_id))
     assert response.status_code == 200, response.text
     actual, expected = response.json(), EXPECTED[scenario_id]
+    if "continuation" in actual:
+        assert actual["status"] == "awaiting_review_confirmation"
+        assert actual["decision"] is None and evaluations == []
+        actual = decline_if_requested(actual)
     assert actual["status"] == expected["status"]
     assert actual["reason"] == expected["reason"]
     assert (actual["winner"]["id"] if actual["winner"] else None) == expected["winnerId"]
@@ -150,10 +165,87 @@ def test_demo_and_live_share_the_same_validation_and_governance(monkeypatch, sce
             raise providers.ProviderError(output["error"])
         return output["text"]
     monkeypatch.setattr(providers, "complete", synthetic)
-    demo = client.post("/api/demo/runs", json=payload(scenario_id)).json()
-    live = client.post("/api/runs", json={"config": payload(scenario_id)["config"],
-        "credentials": {"openai": "synthetic-unused-key"}}).json()
+    demo = decline_if_requested(client.post("/api/demo/runs", json=payload(scenario_id)).json())
+    live = decline_if_requested(client.post("/api/runs", json={"config": payload(scenario_id)["config"],
+        "credentials": {"openai": "synthetic-unused-key"}}).json(), demo=False)
     for key in ("status", "reason", "config", "solutions", "reviews", "winner"):
         assert demo[key] == live[key]
     for key in EXPECTED[scenario_id]["decision"]:
         assert demo["decision"][key] == live["decision"][key]
+
+
+def test_demo_retries_only_invalid_artificial_reviews_after_confirmation(monkeypatch):
+    scenario = deepcopy(SCENARIOS["missing"])
+    scenario["outputs"]["reviewer_3"]["retryText"] = json.dumps({
+        "candidateId": "solution_2", "rationale": "Artificial formatting recovery"})
+    monkeypatch.setitem(SCENARIOS, "missing", scenario)
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Demo continuation crossed the credential/HTTP boundary")
+    monkeypatch.setattr(providers, "validate_credentials", forbidden)
+    monkeypatch.setattr(httpx, "AsyncClient", forbidden)
+    initial = client.post("/api/demo/runs", json=payload("missing")).json()
+    assert initial["status"] == "awaiting_review_confirmation"
+    assert initial["decision"] is None and initial["winner"] is None
+    assert initial["continuation"]["reviewerIds"] == ["reviewer_3"]
+    assert all(len(review["attempts"]) == 1 for review in initial["reviews"])
+    token = initial["continuation"]["token"]
+    response = client.post(f"/api/demo/runs/{token}/continue", json={"retry": True})
+    assert response.status_code == 200, response.text
+    final = response.json()
+    assert final["solutions"] == initial["solutions"]
+    assert final["config"] == initial["config"] and final["id"] == initial["id"]
+    for index in (0, 1, 3, 4):
+        assert final["reviews"][index] == initial["reviews"][index]
+    assert [attempt["status"] for attempt in final["reviews"][2]["attempts"]] == ["invalid", "voted"]
+    assert final["decision"]["counts"] == {"solution_1": 0, "solution_2": 3, "solution_3": 0}
+    assert final["decision"]["missing_reviewer_ids"] == ["reviewer_4"]
+    assert final["decision"]["abstained_reviewer_ids"] == ["reviewer_5"]
+    assert "continuation" not in final
+    assert client.post(f"/api/demo/runs/{token}/continue", json={"retry": True}).status_code in (404, 410)
+    providers.complete.assert_not_called()
+
+
+@pytest.mark.parametrize("retry", [False, True])
+def test_demo_decline_or_exhausted_recovery_keeps_invalid_reviews_missing(monkeypatch, retry):
+    scenario = deepcopy(SCENARIOS["missing"])
+    scenario["outputs"]["reviewer_3"]["retryText"] = "Still invalid artificial response"
+    monkeypatch.setitem(SCENARIOS, "missing", scenario)
+    initial = client.post("/api/demo/runs", json=payload("missing")).json()
+    response = client.post(f"/api/demo/runs/{initial['continuation']['token']}/continue", json={"retry": retry})
+    assert response.status_code == 200, response.text
+    final = response.json()
+    assert final["status"] == "incomplete" and final["winner"] is None
+    assert final["solutions"] == initial["solutions"]
+    assert final["reviews"][2]["status"] == "invalid"
+    assert len(final["reviews"][2]["attempts"]) == (2 if retry else 1)
+    assert final["decision"]["missing_reviewer_ids"] == ["reviewer_3", "reviewer_4"]
+    assert final["decision"]["abstained_reviewer_ids"] == ["reviewer_5"]
+    assert "continuation" not in final
+    providers.complete.assert_not_called()
+
+
+def test_demo_continuation_rejects_credentials_and_cannot_use_a_live_token():
+    initial = client.post("/api/demo/runs", json=payload("missing")).json()
+    token = initial["continuation"]["token"]
+    response = client.post(f"/api/demo/runs/{token}/continue", json={"retry": True, "credentials": {"openai": "private-key"}})
+    assert response.status_code == 422 and "private-key" not in response.text
+    assert client.post(f"/api/runs/{token}/continue", json={"retry": True}).status_code in (404, 410)
+    assert decline_if_requested(initial)["status"] == "incomplete"
+
+
+def test_authored_leader_demo_can_recover_without_rerunning_advisory_reviews():
+    initial = client.post("/api/demo/runs", json=payload("leader-missing")).json()
+    assert initial["continuation"]["reviewerIds"] == ["reviewer_2"]
+    response = client.post(f"/api/demo/runs/{initial['continuation']['token']}/continue", json={"retry": True})
+    assert response.status_code == 200, response.text
+    final = response.json()
+    assert final["status"] == "selected"
+    assert final["solutions"] == initial["solutions"]
+    assert final["reviews"][0] == initial["reviews"][0]
+    assert final["reviews"][2] == initial["reviews"][2]
+    assert final["winner"]["id"] == "solution_2"
+    assert final["winner"]["text"] == SCENARIOS["leader-missing"]["outputs"]["solution_2"]["text"]
+    assert final["decision"]["valid_vote_count"] == 1
+    assert len(final["decision"]["audit"]) == 1
+    assert final["decision"]["eligible_reviewer_ids"] == ["reviewer_2"]
+    providers.complete.assert_not_called()
