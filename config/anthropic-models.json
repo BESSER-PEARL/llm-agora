@@ -1,0 +1,32 @@
+{
+  "reviewedOn": "2026-11-03",
+  "profiles": {
+    "direct": {
+      "thinking": "disabled",
+      "solutionOutputTokens": 2400,
+      "reviewOutputTokens": 1000,
+      "structuredReviews": true
+    },
+    "adaptive": {
+      "thinking": "adaptive",
+      "effort": "low",
+      "solutionOutputTokens": 8192,
+      "reviewOutputTokens": 8192,
+      "structuredReviews": true
+    }
+  },
+  "models": [
+    { "id": "claude-haiku-5-5", "name": "Claude Haiku 5.5", "profile": "adaptive" },
+    { "id": "claude-haiku-4-5-20251001", "name": "Claude Haiku 4.5", "profile": "direct" },
+    { "id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5", "profile": "adaptive" },
+    { "id": "claude-sonnet-5", "name": "Claude Sonnet 5", "profile": "adaptive" },
+    { "id": "claude-sonnet-4-6", "name": "Claude Sonnet 4.6", "profile": "adaptive" },
+    { "id": "claude-opus-5-5", "name": "Claude Opus 5.5", "profile": "adaptive" },
+    { "id": "claude-opus-5", "name": "Claude Opus 5", "profile": "adaptive" },
+    { "id": "claude-opus-4-8", "name": "Claude Opus 4.8", "profile": "adaptive" },
+    { "id": "claude-opus-4-7", "name": "Claude Opus 4.7", "profile": "adaptive" },
+    { "id": "claude-opus-4-6", "name": "Claude Opus 4.6", "profile": "adaptive" },
+    { "id": "claude-fable-5-1", "name": "Claude Fable 5.1", "profile": "adaptive" },
+    { "id": "claude-fable-5", "name": "Claude Fable 5", "profile": "adaptive" }
+  ]
+}

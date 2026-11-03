@@ -1,0 +1,29 @@
+{
+  "reviewedOn": "2026-11-03",
+  "profiles": {
+    "direct": {
+      "reasoningEffort": "none",
+      "solutionOutputTokens": 2400,
+      "reviewOutputTokens": 1000,
+      "structuredReviews": true
+    },
+    "reasoning": {
+      "reasoningEffort": "low",
+      "solutionOutputTokens": 8192,
+      "reviewOutputTokens": 8192,
+      "structuredReviews": true
+    }
+  },
+  "models": [
+    { "id": "gpt-5.4-mini", "name": "GPT-5.4 Mini", "profile": "direct" },
+    { "id": "gpt-5.4", "name": "GPT-5.4", "profile": "direct" },
+    { "id": "gpt-5.5", "name": "GPT-5.5", "profile": "direct" },
+    { "id": "gpt-5.6-luna", "name": "GPT-5.6 Luna", "profile": "direct" },
+    { "id": "gpt-5.6-terra", "name": "GPT-5.6 Terra", "profile": "direct" },
+    { "id": "gpt-5.6-sol", "name": "GPT-5.6 Sol", "profile": "direct" },
+    { "id": "gpt-6-luna", "name": "GPT-6 Luna", "profile": "direct" },
+    { "id": "gpt-6.1-terra", "name": "GPT-6.1 Terra", "profile": "direct" },
+    { "id": "gpt-6.1-sol", "name": "GPT-6.1 Sol", "profile": "reasoning" },
+    { "id": "gpt-6-astra", "name": "GPT-6 Astra", "profile": "reasoning" }
+  ]
+}
