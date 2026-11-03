@@ -1,37 +1,104 @@
 """Local provider connections and governed real-model runs."""
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pathlib import Path
+import asyncio
+from contextlib import asynccontextmanager, suppress
+import logging
 from services.orchestrator.demo import DemoError, continue_demo_run, execute_demo_run
 from services.orchestrator.engine_bridge import engine_status
 from services.orchestrator.models import ConnectionRequest, ContinueDemoRunRequest, ContinueRunRequest, DemoRunRequest, RunRequest
 from services.orchestrator.providers import PROVIDERS, ProviderError, list_models
-from services.orchestrator.run import ContinuationError, continue_run, execute_run
+from services.orchestrator.run import ContinuationCapacityError, ContinuationError, continue_run, execute_run
+from services.orchestrator.security import Rejected, SecurityMiddleware, SecurityState, Settings
 
-app = FastAPI(title="Governed answers", version="1.0")
+@asynccontextmanager
+async def lifespan(app):
+    async def expire_memory():
+        while True:
+            await asyncio.sleep(60)
+            app.state.security.cleanup()
+    cleanup = asyncio.create_task(expire_memory())
+    try:
+        yield
+    finally:
+        cleanup.cancel()
+        with suppress(asyncio.CancelledError):
+            await cleanup
 
-@app.middleware("http")
-async def prevent_api_caching(request: Request, call_next):
-    response = await call_next(request)
-    if request.url.path.startswith("/api/"):
-        # Includes results, continuation tokens, and validation/provider errors.
-        response.headers["Cache-Control"] = "no-store"
+
+app = FastAPI(title="Governed answers", version="1.0", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+app.state.security = SecurityState(Settings.from_env())
+app.add_middleware(SecurityMiddleware, state=app.state.security)
+# HTTP client debug output can contain authorization headers. Host logging
+# must also keep these disabled and must never capture request bodies.
+for logger_name in ("httpx", "httpcore"):
+    logging.getLogger(logger_name).setLevel(logging.CRITICAL)
+if app.state.security.settings.hosted:
+    # Uvicorn otherwise logs raw continuation tokens in request paths.
+    logging.getLogger("uvicorn.access").disabled = True
+
+def require_provider(provider):
+    if provider in {"ollama", "litellm"} and not app.state.security.settings.allow_local_providers:
+        raise HTTPException(status_code=403, detail="Host-local providers are disabled by the administrator.")
+
+
+@app.exception_handler(ContinuationCapacityError)
+async def continuation_capacity(request, error):
+    return JSONResponse(status_code=503, content={"detail": str(error)}, headers={"Retry-After": "60"})
+
+
+@app.get("/api/session")
+def session(request: Request):
+    state, settings = app.state.security, app.state.security.settings
+    cookie = request.cookies.get(settings.cookie_name)
+    saved = state.lookup(cookie)
+    if cookie and saved is None:
+        response = JSONResponse(status_code=401, content={"detail": "Your session expired or ended. Refresh the page and reconnect providers."})
+        response.delete_cookie(settings.cookie_name, secure=settings.hosted, httponly=True, samesite="strict")
+        return response
+    if saved:
+        return {"csrfToken": saved[1].csrf}
+    try:
+        cookie, csrf = state.create(request.client.host)
+    except Rejected as error:
+        return JSONResponse(status_code=error.status, content={"detail": error.detail}, headers={"Retry-After": str(error.retry)})
+    response = JSONResponse({"csrfToken": csrf})
+    # Session cookie: no persistent expiry, Domain or client-readable identity.
+    response.set_cookie(settings.cookie_name, cookie, secure=settings.hosted, httponly=True, samesite="strict", path="/")
+    return response
+
+
+@app.delete("/api/session")
+def end_session(request: Request):
+    app.state.security.revoke(request.state.session_id)
+    response = Response(status_code=204)
+    response.delete_cookie(app.state.security.settings.cookie_name, secure=app.state.security.settings.hosted,
+                           httponly=True, samesite="strict")
     return response
 
 @app.exception_handler(RequestValidationError)
 async def invalid_request(request: Request, error: RequestValidationError):
     # Input echoes can contain credentials; return only field locations.
     return JSONResponse(status_code=422, content={"detail": "Invalid run configuration",
-        "fields": [".".join(str(part) for part in issue["loc"]) for issue in error.errors()]})
+        "fields": [".".join(str(part) if isinstance(part, int) or str(part) in {
+            "body", "config", "credentials", "provider", "key", "retry", "prompt", "criteria",
+            "solutions", "reviewers", "id", "model", "strategy", "ratio", "leaderId", "scenarioId",
+            "openai", "anthropic", "ollama", "litellm", "schemaVersion"} else "field"
+            for part in issue["loc"]) for issue in error.errors()]})
 
 @app.get("/api/health")
 def health():
     return {"status": "ok", "engine": engine_status(),
         "providers": [{"id": key, "name": value["name"], "keyRequired": value["keyRequired"]}
-                      for key, value in PROVIDERS.items()]}
+                      for key, value in PROVIDERS.items()
+                      if app.state.security.settings.allow_local_providers or key not in {"ollama", "litellm"}]}
 
 @app.post("/api/models")
 async def models(connection: ConnectionRequest):
+    require_provider(connection.provider)
     try:
         result = await list_models(connection.provider, connection.key.get_secret_value())
     except ProviderError as error:
@@ -39,23 +106,25 @@ async def models(connection: ConnectionRequest):
     return {"models": result}
 
 @app.post("/api/runs")
-async def run(request: RunRequest):
+async def run(request: RunRequest, http_request: Request):
+    for agent in request.config.solutions + request.config.reviewers:
+        require_provider(agent.provider)
     if not engine_status()["available"]:
         raise HTTPException(status_code=503, detail="The choice-voting engine is not installed")
     try:
-        return await execute_run(request)
+        return await execute_run(request, owner=http_request.state.session_id)
     except ProviderError as error:
         raise HTTPException(status_code=400, detail=str(error)) from None
     except (ValueError, ImportError):
         raise HTTPException(status_code=503, detail="The decision engine could not evaluate this run") from None
 
 @app.post("/api/demo/runs")
-async def demo_run(request: DemoRunRequest):
+async def demo_run(request: DemoRunRequest, http_request: Request):
     engine = engine_status()
     if not engine["available"]:
         raise HTTPException(status_code=503, detail="The choice-voting engine is not installed")
     try:
-        result = await execute_demo_run(request, engine_version=engine["version"])
+        result = await execute_demo_run(request, engine_version=engine["version"], owner=http_request.state.session_id)
     except DemoError as error:
         raise HTTPException(status_code=400, detail=str(error)) from None
     except (ValueError, ImportError):
@@ -63,11 +132,11 @@ async def demo_run(request: DemoRunRequest):
     return result
 
 @app.post("/api/runs/{token}/continue")
-async def resume_run(token: str, request: ContinueRunRequest):
+async def resume_run(token: str, request: ContinueRunRequest, http_request: Request):
     if not engine_status()["available"]:
         raise HTTPException(status_code=503, detail="The choice-voting engine is not installed")
     try:
-        return await continue_run(token, request)
+        return await continue_run(token, request, owner=http_request.state.session_id)
     except ContinuationError as error:
         raise HTTPException(status_code=410, detail=str(error)) from None
     except ProviderError as error:
@@ -76,14 +145,27 @@ async def resume_run(token: str, request: ContinueRunRequest):
         raise HTTPException(status_code=503, detail="The decision engine could not evaluate this run") from None
 
 @app.post("/api/demo/runs/{token}/continue")
-async def resume_demo_run(token: str, request: ContinueDemoRunRequest):
+async def resume_demo_run(token: str, request: ContinueDemoRunRequest, http_request: Request):
     if not engine_status()["available"]:
         raise HTTPException(status_code=503, detail="The choice-voting engine is not installed")
     try:
-        return await continue_demo_run(token, request)
+        return await continue_demo_run(token, request, owner=http_request.state.session_id)
     except ContinuationError as error:
         raise HTTPException(status_code=410, detail=str(error)) from None
     except DemoError as error:
         raise HTTPException(status_code=400, detail=str(error)) from None
     except (ValueError, ImportError):
         raise HTTPException(status_code=503, detail="The decision engine could not evaluate this demo run") from None
+
+
+@app.api_route("/api/{unmatched:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+def missing_api(unmatched: str):
+    raise HTTPException(status_code=404, detail="API endpoint not found")
+
+
+# Serve only the built public assets, never the repository/verification files.
+dist = Path(__file__).resolve().parents[2] / "dist"
+if dist.is_dir():
+    app.mount("/", StaticFiles(directory=dist, html=True), name="production")
+elif app.state.security.settings.hosted:
+    raise RuntimeError("Build the production website before starting hosted mode")

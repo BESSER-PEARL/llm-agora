@@ -6,17 +6,7 @@
     <meta name="theme-color" content="#f7f9fa" />
     <meta name="description" content="Set up solution models, reviewers, and a clear governance rule through a simple form." />
     <title>Governed answers | BESSER</title>
-    <script>
-      (() => {
-        let saved
-        try { saved = localStorage.getItem('governed-answers-theme') } catch {}
-        const theme = saved === 'light' || saved === 'dark' ? saved
-          : window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-        document.documentElement.dataset.theme = theme
-        document.documentElement.style.colorScheme = theme
-        document.querySelector('meta[name="theme-color"]').content = theme === 'dark' ? '#171a1e' : '#f7f9fa'
-      })()
-    </script>
+    <script src="/theme.js"></script>
   </head>
   <body>
     <div id="root"></div>

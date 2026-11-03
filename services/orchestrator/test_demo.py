@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
+from services.orchestrator.testing import SessionClient as TestClient
 from governance.engine.choice_voting import ChoiceBallot
 
 from services.orchestrator import providers, run, server

@@ -3,12 +3,13 @@ import asyncio
 import json
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from threading import Event
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
+from services.orchestrator.testing import SessionClient as TestClient
 
 from services.orchestrator import providers, run
 from services.orchestrator.models import RunConfig
@@ -396,6 +397,8 @@ def test_one_approved_invalid_recovery_exhausts_the_budget(monkeypatch):
 
 
 def test_parallel_confirmations_cannot_duplicate_a_provider_request(monkeypatch):
+    # Exercise atomic token consumption independently of admission limiting.
+    app.state.security.settings = replace(app.state.security.settings, session_concurrency=2)
     started, release = Event(), Event()
     counts = Counter()
     async def complete(http, provider, model, key, prompt, instructions, *, reviewer=False):
@@ -456,6 +459,7 @@ def test_temporary_continuations_expire_and_have_a_bounded_capacity(monkeypatch)
     now = [100.0]
     monkeypatch.setattr(run, "monotonic", lambda: now[0])
     monkeypatch.setattr(run, "MAX_CONTINUATIONS", 2)
+    monkeypatch.setattr(run, "MAX_OWNER_CONTINUATIONS", 2)
     first = client.post("/api/runs", json=payload(2, 1)).json()["continuation"]["token"]
     second = client.post("/api/runs", json=payload(2, 1)).json()["continuation"]["token"]
     third = client.post("/api/runs", json=payload(2, 1)).json()["continuation"]["token"]

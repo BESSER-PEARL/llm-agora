@@ -56,6 +56,18 @@ function App() {
   }, [api, offline])
 
   useEffect(() => {
+    const clearSession = () => {
+      setCredentials({}); setKey(''); setPending(null); setResult(null)
+      setModels(offline ? presetModels() : [])
+      setConnectionStatus('Session ended. Keys and results were cleared from this page.')
+      setConnectionError(''); setPage('setup')
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    }
+    window.addEventListener('governed-session-ended', clearSession)
+    return () => window.removeEventListener('governed-session-ended', clearSession)
+  }, [offline])
+
+  useEffect(() => {
     const syncPage = () => {
       if (window.location.hash === '#result' && !result?.winner) window.history.replaceState(null, '', window.location.pathname + window.location.search)
       setPage(window.location.hash === '#result' && result?.winner ? 'result' : 'setup')
@@ -79,7 +91,6 @@ function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
-    document.documentElement.style.colorScheme = theme
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content',
       getComputedStyle(document.documentElement).getPropertyValue('--page').trim())
   }, [theme])
@@ -373,7 +384,11 @@ function App() {
         {connectionError && <p id="connection-error" className="error-text" role="alert">{connectionError}</p>}
         <button type="submit" className="primary-button" disabled={connecting}>{connecting && <LoaderCircle className="spin" size={16} />}{connecting ? 'Connecting' : offline ? 'Load models' : catalogConnection ? connectedProviders.some(item => item.id === provider) ? 'Update key' : `Configure ${connection?.name}` : connectedProviders.some(item => item.id === provider) ? 'Update connection' : 'Connect provider'}</button>
       </form>
-      <div className="connection-actions"><button type="button" className="plain-button" disabled={connecting} onClick={() => { setKey(''); dialog.current?.close() }}>Done</button></div>
+      <div className="connection-actions">
+        <button type="button" className="plain-button" disabled={connecting || busy} onClick={async () => {
+          try { await api.endSession() } catch (failure) { setConnectionError(failure instanceof Error ? failure.message : 'Could not end session.') }
+        }}>End session</button>
+        <button type="button" className="plain-button" disabled={connecting} onClick={() => { setKey(''); dialog.current?.close() }}>Done</button></div>
     </dialog>
     {pending?.continuation && <ReviewerRetryDialog count={pending.continuation.reviewerIds.length} onDecision={decideRetry} />}
   </div>

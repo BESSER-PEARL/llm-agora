@@ -53,7 +53,7 @@ describe('engine-backed demo transport', () => {
       expect(JSON.parse(options.body)).toEqual({ scenarioId: scenario.id, config: scenario.config })
       expect(options.body).not.toContain('never-send-this-key')
     }
-    expect(fetch).toHaveBeenCalledTimes(15)
+    expect(fetch).toHaveBeenCalledTimes(16)
   })
 
   it('uses artificial model discovery and explicitly simulated communication errors without provider requests', async () => {
@@ -95,18 +95,21 @@ describe('engine-backed demo transport', () => {
 
   it('waits for the actual engine response and retains the submitted scenario', async () => {
     let resolve!: (value: unknown) => void
-    const fetch = vi.fn((_path: string, _options?: RequestInit) => new Promise(done => { resolve = done }))
+    const fetch = vi.fn((path: string, _options?: RequestInit) => path === '/api/session'
+      ? Promise.resolve({ ok: true, json: async () => ({ csrfToken: 'artificial-csrf' }) })
+      : new Promise(done => { resolve = done }))
     vi.stubGlobal('fetch', fetch)
     let scenario = defaultOfflineScenario
     const api = createApiClient(true, () => scenario)
     let finished = false
     const pending = api.run(scenario.config, {}).then(result => { finished = true; return result })
-    await Promise.resolve(); expect(finished).toBe(false)
+    await vi.waitFor(() => expect(resolve).toBeTypeOf('function'))
+    expect(finished).toBe(false)
     scenario = find('tie')
     const reply = backendResult()
     resolve({ ok: true, json: async () => reply })
     expect(await pending).toBe(reply)
-    expect(JSON.parse(fetch.mock.calls[0][1]!.body as string).scenarioId).toBe('plurality')
+    expect(JSON.parse(fetch.mock.calls[1][1]!.body as string).scenarioId).toBe('plurality')
   })
 
   it('surfaces API and engine failures without an authored-result or live-provider fallback', async () => {
@@ -115,8 +118,8 @@ describe('engine-backed demo transport', () => {
     const api = createApiClient(true)
     await expect(api.run(defaultOfflineScenario.config, {})).rejects.toThrow('decision engine could not evaluate')
     fetch.mockRejectedValueOnce(new TypeError('Connection refused'))
-    await expect(api.run(defaultOfflineScenario.config, {})).rejects.toThrow('Start the Python API')
-    expect(fetch.mock.calls.map(call => call[0])).toEqual(['/api/demo/runs', '/api/demo/runs'])
+    await expect(api.run(defaultOfflineScenario.config, {})).rejects.toThrow('API is unavailable')
+    expect(fetch.mock.calls.map(call => call[0])).toEqual(['/api/session', '/api/session'])
   })
 
   it('keeps live health and run transport while OpenAI setup stays local', async () => {
@@ -124,8 +127,8 @@ describe('engine-backed demo transport', () => {
     vi.stubGlobal('fetch', fetch)
     const api = createApiClient(false)
     await api.health(); await api.models('openai', 'test-key'); await api.run(defaultOfflineScenario.config, { openai: 'test-key' })
-    expect(fetch.mock.calls.map(call => call[0])).toEqual(['/api/health', '/api/runs'])
-    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ config: defaultOfflineScenario.config, credentials: { openai: 'test-key' } })
+    expect(fetch.mock.calls.map(call => call[0])).toEqual(['/api/health', '/api/session', '/api/runs'])
+    expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({ config: defaultOfflineScenario.config, credentials: { openai: 'test-key' } })
     fetch.mockResolvedValueOnce({ ok: false, json: async () => ({ detail: 'Provider unavailable' }) })
     await expect(api.health()).rejects.toThrow('Provider unavailable')
   })

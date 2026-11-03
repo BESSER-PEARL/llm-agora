@@ -11,4 +11,6 @@ application.log
 !.env.example
 .claude/
 scripts/
-config/
+config/*
+!config/openai-models.json
+!config/anthropic-models.json

@@ -3,7 +3,7 @@ import asyncio
 import json
 import httpx
 import pytest
-from fastapi.testclient import TestClient
+from services.orchestrator.testing import SessionClient as TestClient
 
 from services.orchestrator import providers
 from services.orchestrator.server import app

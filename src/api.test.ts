@@ -17,7 +17,8 @@ const pendingRun = (): RunResult => ({
 })
 
 function mockResponse(reply: unknown) {
-  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => reply })
+  const fetch = vi.fn().mockImplementation(async (path: string) => ({ ok: true,
+    json: async () => path === '/api/session' ? { csrfToken: 'artificial-csrf' } : reply }))
   vi.stubGlobal('fetch', fetch)
   return fetch
 }
@@ -47,7 +48,7 @@ describe('provider connections', () => {
   it.each(['ollama', 'litellm'] as const)('retains %s discovery using its entered key', async provider => {
     const fetch = mockResponse({ models: [] })
     await createApiClient(false).models(provider, 'artificial-provider-key')
-    expect(fetch.mock.calls.map(call => [call[0], JSON.parse(call[1].body)])).toEqual([
+    expect(fetch.mock.calls.filter(call => call[0] !== '/api/session').map(call => [call[0], JSON.parse(call[1].body)])).toEqual([
       ['/api/models', { provider, key: 'artificial-provider-key' }],
     ])
   })
@@ -66,20 +67,51 @@ describe('provider connections', () => {
     await createApiClient(false).run(config, {
       openai: 'artificial-openai', anthropic: 'artificial-anthropic', litellm: 'unused',
     })
-    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ config, credentials: {
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ config, credentials: {
       openai: 'artificial-openai', anthropic: 'artificial-anthropic',
     } })
   })
 })
 
 describe('reviewer confirmation transport', () => {
+  it('bootstraps once without credentials and uses CSRF plus same-origin uncached requests', async () => {
+    const fetch = mockResponse({})
+    const api = createApiClient(false)
+    await api.run(pendingRun().config, { openai: 'artificial-openai' })
+    await api.continueRun(pendingRun(), false, {})
+    expect(fetch.mock.calls.map(call => call[0])).toEqual(['/api/session', '/api/runs', '/api/runs/opaque-token/continue'])
+    expect(fetch.mock.calls[0][1].body).toBeUndefined()
+    for (const [, options] of fetch.mock.calls.slice(1)) {
+      expect(options).toMatchObject({ credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+        headers: { 'X-CSRF-Token': 'artificial-csrf' } })
+    }
+  })
+
+  it('does not replay a billable write when the session expires', async () => {
+    const fetch = mockResponse({})
+    fetch.mockImplementation(async path => path === '/api/session'
+      ? { ok: true, json: async () => ({ csrfToken: 'artificial-csrf' }) }
+      : { ok: false, status: 401, json: async () => ({ detail: 'Your session expired or ended.' }) })
+    await expect(createApiClient(false).run(pendingRun().config, { openai: 'artificial-key' })).rejects.toThrow('session expired')
+    expect(fetch.mock.calls.map(call => call[0])).toEqual(['/api/session', '/api/runs'])
+  })
+
+  it('ends the server session with CSRF and no provider credentials', async () => {
+    const fetch = mockResponse({})
+    fetch.mockImplementation(async path => path === '/api/session' && fetch.mock.calls.length === 1
+      ? { ok: true, json: async () => ({ csrfToken: 'artificial-csrf' }) } : { ok: true, status: 204 })
+    await createApiClient(false).endSession()
+    expect(fetch.mock.calls[1][1]).toMatchObject({ method: 'DELETE', headers: { 'X-CSRF-Token': 'artificial-csrf' } })
+    expect(fetch.mock.calls[1][1].body).toBeUndefined()
+  })
+
   it('returns the first-round result without automatically issuing a recovery request', async () => {
     const pending = pendingRun()
     const fetch = mockResponse(pending)
     const result = await createApiClient(false).run(pending.config, { openai: 'needed', litellm: 'unused' })
     expect(result).toBe(pending)
-    expect(fetch).toHaveBeenCalledTimes(1)
-    expect(JSON.parse(fetch.mock.calls[0][1].body).credentials).toEqual({ openai: 'needed' })
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(JSON.parse(fetch.mock.calls[1][1].body).credentials).toEqual({ openai: 'needed' })
   })
 
   it('resends only affected provider keys, with no client votes, winner, or original inputs', async () => {
@@ -88,14 +120,14 @@ describe('reviewer confirmation transport', () => {
     const fetch = mockResponse(finished)
     expect(await createApiClient(false).continueRun(pending, true,
       { openai: 'retry-key', anthropic: 'keep-in-memory', litellm: 'also-unused' })).toBe(finished)
-    expect(fetch.mock.calls[0][0]).toBe('/api/runs/opaque-token/continue')
-    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ retry: true, credentials: { openai: 'retry-key' } })
+    expect(fetch.mock.calls[1][0]).toBe('/api/runs/opaque-token/continue')
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ retry: true, credentials: { openai: 'retry-key' } })
   })
 
   it('declines without sending any credentials', async () => {
     const fetch = mockResponse({})
     await createApiClient(false).continueRun(pendingRun(), false, { openai: 'never-send' })
-    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ retry: false })
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ retry: false })
   })
 
   it.each([true, false])('continues demo retry=%s without credentials or a new scenario selection', async retry => {
@@ -103,17 +135,18 @@ describe('reviewer confirmation transport', () => {
     const fetch = mockResponse({})
     const api = createApiClient(true, () => offlineScenarios.find(item => item.id === 'tie')!)
     await api.continueRun(pending, retry, { openai: 'never-send' })
-    expect(fetch.mock.calls[0][0]).toBe('/api/demo/runs/opaque-token/continue')
-    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ retry })
+    expect(fetch.mock.calls[1][0]).toBe('/api/demo/runs/opaque-token/continue')
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ retry })
   })
 
   it('requires a pending continuation and surfaces expired decisions without another request', async () => {
     const fetch = mockResponse({ detail: 'This reviewer decision has expired or was already used' })
-    fetch.mockResolvedValue({ ok: false, json: async () => ({ detail: 'This reviewer decision has expired or was already used' }) })
+    fetch.mockImplementation(async path => path === '/api/session' ? { ok: true, json: async () => ({ csrfToken: 'artificial-csrf' }) }
+      : { ok: false, json: async () => ({ detail: 'This reviewer decision has expired or was already used' }) })
     const api = createApiClient(false)
     await expect(api.continueRun({ ...pendingRun(), continuation: undefined }, true, {})).rejects.toThrow('no pending reviewer decision')
     expect(fetch).not.toHaveBeenCalled()
     await expect(api.continueRun(pendingRun(), true, {})).rejects.toThrow('expired')
-    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch).toHaveBeenCalledTimes(2)
   })
 })

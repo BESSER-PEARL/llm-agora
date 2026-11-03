@@ -16,21 +16,43 @@ export type ApiClient = {
   models: (provider: Provider, key: string) => Promise<{ models: Model[] }>
   run: (config: RunConfig, credentials: Partial<Record<Provider, string>>) => Promise<RunResult>
   continueRun: (pending: RunResult, retry: boolean, credentials: Partial<Record<Provider, string>>) => Promise<RunResult>
+  endSession: () => Promise<void>
 }
-async function request<T>(path: string, body?: unknown): Promise<T> {
-  const response = await fetch(path, body === undefined ? undefined : {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  }).catch(() => { throw new Error('The local API is unavailable. Start the Python API and try again.') })
-  const data = await response.json().catch(() => null)
-  if (!response.ok || data === null) throw new Error(data?.detail ?? 'The local API is unavailable.')
-  return data
+function sessionEnded() {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('governed-session-ended'))
+}
+function createRequester() {
+  let session: Promise<{ csrfToken: string }> | undefined
+  async function send<T>(path: string, init?: RequestInit): Promise<T> {
+    const response = await fetch(path, { ...init, credentials: 'same-origin', cache: 'no-store', redirect: 'error' })
+      .catch(() => { throw new Error('The API is unavailable. Check your connection and try again.') })
+    if (response.status === 204) return undefined as T
+    const data = await response.json().catch(() => null)
+    if (response.status === 401) { session = undefined; sessionEnded() }
+    if (!response.ok || data === null) throw new Error(typeof data?.detail === 'string' ? data.detail : 'The API is unavailable.')
+    return data
+  }
+  async function request<T>(path: string, body?: unknown): Promise<T> {
+    if (body === undefined) return send<T>(path)
+    // No automatic retry of a billable request or expired continuation.
+    session ??= send<{ csrfToken: string }>('/api/session').catch(failure => { session = undefined; throw failure })
+    const { csrfToken } = await session
+    return send<T>(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken }, body: JSON.stringify(body) })
+  }
+  return { request, endSession: async () => {
+    session ??= send<{ csrfToken: string }>('/api/session').catch(failure => { session = undefined; throw failure })
+    const { csrfToken } = await session
+    await send<void>('/api/session', { method: 'DELETE', headers: { 'X-CSRF-Token': csrfToken } })
+    session = undefined
+    sessionEnded()
+  } }
 }
 const delay = () => new Promise<void>(resolve => setTimeout(resolve, offlineDelayMs))
 const neededCredentials = (providers: Provider[], credentials: Partial<Record<Provider, string>>) =>
   Object.fromEntries([...new Set(providers)].filter(provider => credentials[provider] !== undefined)
     .map(provider => [provider, credentials[provider]]))
 
-function continueRun(offline: boolean, pending: RunResult, retry: boolean, credentials: Partial<Record<Provider, string>>) {
+function continueRun(request: ReturnType<typeof createRequester>['request'], offline: boolean, pending: RunResult, retry: boolean, credentials: Partial<Record<Provider, string>>) {
   if (!pending.continuation) return Promise.reject(new Error('This run has no pending reviewer decision.'))
   const { token, reviewerIds } = pending.continuation
   const body = offline || !retry ? { retry } : { retry, credentials: neededCredentials(
@@ -41,7 +63,9 @@ function continueRun(offline: boolean, pending: RunResult, retry: boolean, crede
 // Demo discovery is artificial. Runs use the real local engine endpoint and
 // never fall back to authored outcomes or the live-provider endpoint.
 export function createApiClient(offline: boolean, getScenario: () => OfflineScenario = () => defaultOfflineScenario): ApiClient {
+  const { request, endSession } = createRequester()
   if (offline) return {
+    endSession,
     health: async () => {
       const data = await request<Health>('/api/health')
       if (!data.engine?.available) throw new Error('The local governance engine is unavailable. Check the Python API installation.')
@@ -63,9 +87,10 @@ export function createApiClient(offline: boolean, getScenario: () => OfflineScen
       if (scenario.requestError) throw new Error(scenario.requestError)
       return request<RunResult>('/api/demo/runs', { scenarioId: scenario.id, config })
     },
-    continueRun: (pending, retry, credentials) => continueRun(true, pending, retry, credentials),
+    continueRun: (pending, retry, credentials) => continueRun(request, true, pending, retry, credentials),
   }
   return {
+    endSession,
     health: () => request<Health>('/api/health'),
     models: async (provider, key) => {
       const models = catalogModels(provider)
@@ -77,6 +102,6 @@ export function createApiClient(offline: boolean, getScenario: () => OfflineScen
     },
     run: (config, credentials) => request<RunResult>('/api/runs', { config, credentials: neededCredentials(
       [...config.solutions, ...config.reviewers].map(agent => agent.provider), credentials) }),
-    continueRun: (pending, retry, credentials) => continueRun(false, pending, retry, credentials),
+    continueRun: (pending, retry, credentials) => continueRun(request, false, pending, retry, credentials),
   }
 }
