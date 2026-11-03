@@ -1,5 +1,6 @@
 import type { Model, Provider, RunConfig, RunResult } from './run'
 import { defaultOfflineScenario, matchesOfflineConfig, offlineDelayMs, offlineModels, type OfflineScenario } from './offline'
+import { catalogModels } from './modelCatalog'
 
 export type Connection = { id: Provider; name: string; keyRequired: boolean }
 export const initialProviders: Connection[] = [
@@ -66,7 +67,14 @@ export function createApiClient(offline: boolean, getScenario: () => OfflineScen
   }
   return {
     health: () => request<Health>('/api/health'),
-    models: (provider, key) => request<{ models: Model[] }>('/api/models', { provider, key }),
+    models: async (provider, key) => {
+      const models = catalogModels(provider)
+      if (models) {
+        if (!key.trim()) throw new Error(`Enter an API key for ${initialProviders.find(item => item.id === provider)!.name}.`)
+        return { models }
+      }
+      return request<{ models: Model[] }>('/api/models', { provider, key })
+    },
     run: (config, credentials) => request<RunResult>('/api/runs', { config, credentials: neededCredentials(
       [...config.solutions, ...config.reviewers].map(agent => agent.provider), credentials) }),
     continueRun: (pending, retry, credentials) => continueRun(false, pending, retry, credentials),

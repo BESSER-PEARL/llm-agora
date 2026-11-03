@@ -209,7 +209,7 @@ def openai_response(text=VALID):
         "content": [{"type": "output_text", "text": text}]}]}
 
 
-@pytest.mark.parametrize("model", sorted(providers.OPENAI_STRUCTURED_REVIEW_MODELS))
+@pytest.mark.parametrize("model", sorted(providers.OPENAI_STRUCTURED_REVIEW_MODELS - providers.OPENAI_MODEL_PROFILES.keys()))
 def test_strict_openai_reviewer_request(model):
     observed = []
     def respond(request):
@@ -256,6 +256,89 @@ def test_openai_solution_remains_ordinary_text():
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
             return await providers.complete(http, "openai", "gpt-4.1-mini-2025-04-14", "secret", "Question", "Answer independently")
     assert asyncio.run(run()) == "An ordinary prose answer."
+
+
+@pytest.mark.parametrize("model", list(providers.OPENAI_MODEL_PROFILES))
+@pytest.mark.parametrize("reviewer", [False, True])
+def test_catalog_models_use_supported_reasoning_budgets_and_strict_reviews(model, reviewer):
+    observed = []
+    def respond(request):
+        observed.append(request)
+        return httpx.Response(200, json=openai_response(VALID if reviewer else "An ordinary answer."))
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+            return await providers.complete(http, "openai", model, "artificial-key", "Question", "Instructions", reviewer=reviewer)
+    assert asyncio.run(run()) == (VALID if reviewer else "An ordinary answer.")
+    assert len(observed) == 1
+    request = observed[0]
+    assert request.url.path == "/v1/responses" and request.headers["Authorization"] == "Bearer artificial-key"
+    body = json.loads(request.content)
+    reasoning_required = model in {"gpt-6-astra", "gpt-6.1-sol"}
+    assert body["reasoning"] == {"effort": "low" if reasoning_required else "none"}
+    assert body["max_output_tokens"] == (8192 if reasoning_required else 1000 if reviewer else 2400)
+    assert body["store"] is False
+    assert body["model"] == model and body["input"] == "Question" and body["instructions"] == "Instructions"
+    if reviewer:
+        assert providers.review_format("openai", model) == "json_schema"
+        assert body["text"]["format"]["type"] == "json_schema" and body["text"]["format"]["strict"] is True
+        assert body["text"]["format"]["schema"]["required"] == ["candidateId", "rationale"]
+    else:
+        assert "text" not in body
+    assert not {"temperature", "top_p", "response_format", "tools"} & body.keys()
+
+
+@pytest.mark.parametrize("model", list(providers.ANTHROPIC_MODEL_PROFILES))
+@pytest.mark.parametrize("reviewer", [False, True])
+def test_anthropic_catalog_requests_use_supported_thinking_effort_and_provider_schema(model, reviewer):
+    observed = []
+    expected = VALID if reviewer else "An ordinary answer."
+    def respond(request):
+        observed.append(request)
+        return httpx.Response(200, json={"stop_reason": "end_turn", "content": [
+            {"type": "thinking", "thinking": "Not an answer"}, {"type": "text", "text": expected}]})
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+            return await providers.complete(http, "anthropic", model, "artificial-key", "Question", "Instructions", reviewer=reviewer)
+    assert asyncio.run(run()) == expected
+    assert len(observed) == 1
+    request = observed[0]
+    assert request.url.path == "/v1/messages"
+    assert request.headers["x-api-key"] == "artificial-key"
+    assert request.headers["anthropic-version"] == "2026-10-21"
+    body = json.loads(request.content)
+    direct = model == "claude-haiku-4-5-20251001"
+    assert body["model"] == model
+    assert body["max_tokens"] == ((1000 if reviewer else 2400) if direct else 8192)
+    assert body["system"] == "Instructions" and body["messages"] == [{"role": "user", "content": "Question"}]
+    assert body["thinking"] == {"type": "disabled" if direct else "adaptive"}
+    if direct:
+        assert "effort" not in body.get("output_config", {})
+    else:
+        assert body["output_config"]["effort"] == "low"
+    if reviewer:
+        assert providers.review_format("anthropic", model) == "json_schema"
+        assert body["output_config"]["format"] == {"type": "json_schema", "schema": providers.REVIEW_SCHEMA}
+    else:
+        assert "format" not in body.get("output_config", {})
+    assert not {"temperature", "top_p", "top_k", "text", "response_format", "tools"} & body.keys()
+
+
+@pytest.mark.parametrize("provider,model,data", [
+    ("openai", "gpt-6-astra", {"status": "incomplete", "incomplete_details": {"reason": "max_output_tokens", "private": "artificial-private"}}),
+    ("anthropic", "claude-opus-5-5", {"stop_reason": "max_tokens", "content": [{"type": "text", "text": "artificial-private"}]}),
+])
+def test_reasoning_output_exhaustion_is_reported_without_a_second_call(provider, model, data):
+    seen = []
+    def respond(request):
+        seen.append(request)
+        return httpx.Response(200, json=data)
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+            await providers.complete(http, provider, model, "artificial-private", "Question", "Instructions", reviewer=True)
+    with pytest.raises(providers.ProviderError, match="reached its output limit") as error:
+        asyncio.run(run())
+    assert len(seen) == 1
+    assert "artificial-private" not in str(error.value)
 
 
 @pytest.mark.parametrize("provider,data,expected", [

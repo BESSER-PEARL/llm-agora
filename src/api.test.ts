@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApiClient } from './api'
 import { defaultOfflineScenario, offlineScenarios } from './offline'
 import type { RunResult } from './run'
+import { catalogModels } from './modelCatalog'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -22,15 +23,41 @@ function mockResponse(reply: unknown) {
 }
 
 describe('provider connections', () => {
-  it('discovers each provider using the key entered for that provider', async () => {
+  it.each([['openai', 10], ['anthropic', 12]] as const)('loads the %s catalog locally without sending its key or any discovery request', async (provider, count) => {
     const fetch = mockResponse({ models: [] })
     const api = createApiClient(false)
-    await api.models('openai', 'artificial-openai')
-    await api.models('anthropic', 'artificial-anthropic')
+    const result = await api.models(provider, 'artificial-key')
+    expect(result.models).toEqual(catalogModels(provider))
+    expect(result.models).toHaveLength(count)
+    expect(result.models.every(model => model.provider === provider)).toBe(true)
+    expect(JSON.stringify(result)).not.toContain('artificial-key')
+    expect(result.models.some(model => model.model === 'gpt-4')).toBe(false)
+    expect(fetch).not.toHaveBeenCalled()
+    result.models[0].name = 'Modified caller copy'
+    expect((await api.models(provider, 'replacement')).models[0].name).not.toBe('Modified caller copy')
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it.each([['openai', 'OpenAI'], ['anthropic', 'Anthropic']] as const)('rejects blank %s keys without a request', async (provider, name) => {
+    const fetch = mockResponse({})
+    await expect(createApiClient(false).models(provider, '   ')).rejects.toThrow(`Enter an API key for ${name}.`)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it.each(['ollama', 'litellm'] as const)('retains %s discovery using its entered key', async provider => {
+    const fetch = mockResponse({ models: [] })
+    await createApiClient(false).models(provider, 'artificial-provider-key')
     expect(fetch.mock.calls.map(call => [call[0], JSON.parse(call[1].body)])).toEqual([
-      ['/api/models', { provider: 'openai', key: 'artificial-openai' }],
-      ['/api/models', { provider: 'anthropic', key: 'artificial-anthropic' }],
+      ['/api/models', { provider, key: 'artificial-provider-key' }],
     ])
+  })
+
+  it.each(['openai', 'anthropic'] as const)('keeps offline %s discovery on demo fixtures without the live catalog', async provider => {
+    const fetch = mockResponse({})
+    const result = await createApiClient(true).models(provider, '')
+    expect(result.models.every(model => model.model.startsWith('demo-'))).toBe(true)
+    expect(result.models.length).toBeGreaterThan(0)
+    expect(fetch).not.toHaveBeenCalled()
   })
 
   it('sends both assigned provider keys and excludes an unused connection', async () => {

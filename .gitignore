@@ -10,3 +10,5 @@ application.log
 .env*
 !.env.example
 .claude/
+scripts/
+config/

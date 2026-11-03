@@ -10,6 +10,14 @@ from services.orchestrator.run import ContinuationError, continue_run, execute_r
 
 app = FastAPI(title="Governed answers", version="1.0")
 
+@app.middleware("http")
+async def prevent_api_caching(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        # Includes results, continuation tokens, and validation/provider errors.
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
 @app.exception_handler(RequestValidationError)
 async def invalid_request(request: Request, error: RequestValidationError):
     # Input echoes can contain credentials; return only field locations.

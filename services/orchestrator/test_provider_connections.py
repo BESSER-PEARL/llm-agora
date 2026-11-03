@@ -42,6 +42,8 @@ def test_connection_http_errors_are_sanitized(provider, status):
     (429, {"code": "project_spend_limit_exceeded", "type": "insufficient_quota"}, "Project spending limit reached"),
     (429, {"code": "organization_usage_limit_exceeded", "type": "insufficient_quota"}, "Organization usage limit reached"),
     (429, {"code": "insufficient_quota"}, "API quota exhausted"),
+    (402, {"type": "billing_error"}, "Billing or payment problem"),
+    (402, {}, "Billing or payment problem"),
     (429, {"code": None, "type": "insufficient_quota"}, "API quota exhausted"),
     (429, {"code": "rate_limit_exceeded"}, "Rate limit reached"),
     (429, {"type": "rate_limit_error"}, "Rate limit reached"),
@@ -105,10 +107,10 @@ def test_discovery_and_failed_agent_outputs_expose_only_safe_diagnostics(monkeyp
     original_client = httpx.AsyncClient
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: original_client(**kwargs, transport=httpx.MockTransport(reject)))
     client = TestClient(app)
-    discovered = client.post("/api/models", json={"provider": "openai", "key": "artificial-secret"})
+    discovered = client.post("/api/models", json={"provider": "litellm", "key": "artificial-secret"})
     assert discovered.status_code == 400
     expected = "OpenAI (HTTP 429): API quota exhausted; check billing and usage limits."
-    assert discovered.json()["detail"] == expected
+    assert discovered.json()["detail"] == expected.replace("OpenAI", "LiteLLM")
     configured = {"prompt": "Artificial question", "solutions": [
         {"id": f"solution_{i}", "provider": "openai", "model": "gpt-4"} for i in (1, 2)],
         "reviewers": [{"id": "reviewer_1", "provider": "openai", "model": "gpt-4"}]}
@@ -119,3 +121,34 @@ def test_discovery_and_failed_agent_outputs_expose_only_safe_diagnostics(monkeyp
     assert all(item["error"] == expected for item in result["solutions"])
     assert result["reviews"] == []
     assert "artificial-secret" not in response.text and "private provider body" not in response.text
+
+
+@pytest.mark.parametrize("provider,catalog,count", [
+    ("openai", providers.OPENAI_CATALOG, 10), ("anthropic", providers.ANTHROPIC_CATALOG, 12)])
+def test_catalog_endpoint_never_contacts_a_provider_or_claims_key_validation(monkeypatch, provider, catalog, count):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Catalog setup attempted HTTP")
+    monkeypatch.setattr(httpx, "AsyncClient", forbidden)
+    client = TestClient(app)
+    response = client.post("/api/models", json={"provider": provider, "key": "artificial-unverified-key"})
+    assert response.status_code == 200
+    models = response.json()["models"]
+    assert [model["model"] for model in models] == [model["id"] for model in catalog["models"]]
+    assert len(models) == count
+    assert "artificial-unverified-key" not in response.text
+    assert client.post("/api/models", json={"provider": provider, "key": "  "}).status_code == 400
+
+
+@pytest.mark.parametrize("path,body,status", [
+    ("/api/health", None, 200),
+    ("/api/models", {"provider": "anthropic", "key": "artificial-private"}, 200),
+    ("/api/models", {"provider": "anthropic", "key": " "}, 400),
+    ("/api/runs", {"credentials": {"anthropic": "artificial-private"}}, 422),
+    ("/api/runs/invalid-token/continue", {"retry": False}, 410),
+])
+def test_api_success_and_error_responses_are_not_cacheable(path, body, status):
+    client = TestClient(app)
+    response = client.get(path) if body is None else client.post(path, json=body)
+    assert response.status_code == status
+    assert response.headers["Cache-Control"] == "no-store"
+    assert "artificial-private" not in response.text

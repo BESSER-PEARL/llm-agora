@@ -1,6 +1,8 @@
-"""HTTP adapters with model discovery from actual provider connections."""
+"""HTTP adapters with curated cloud catalogs and local provider discovery."""
 import os
 import re
+import json
+from pathlib import Path
 import httpx
 
 PROVIDERS = {
@@ -10,6 +12,14 @@ PROVIDERS = {
     "litellm": {"name": "LiteLLM", "url": os.getenv("LITELLM_BASE_URL", "http://127.0.0.1:4000").rstrip("/"), "keyRequired": False},
 }
 
+OPENAI_CATALOG = json.loads((Path(__file__).resolve().parents[2] / "config/openai-models.json").read_text(encoding="utf-8"))
+OPENAI_MODEL_PROFILES = {model["id"]: OPENAI_CATALOG["profiles"][model["profile"]] for model in OPENAI_CATALOG["models"]}
+ANTHROPIC_CATALOG = json.loads((Path(__file__).resolve().parents[2] / "config/anthropic-models.json").read_text(encoding="utf-8"))
+ANTHROPIC_MODEL_PROFILES = {model["id"]: ANTHROPIC_CATALOG["profiles"][model["profile"]] for model in ANTHROPIC_CATALOG["models"]}
+REVIEW_SCHEMA = {"type": "object", "properties": {
+    "candidateId": {"type": ["string", "null"]}, "rationale": {"type": "string"}},
+    "required": ["candidateId", "rationale"], "additionalProperties": False}
+
 # Exact, documented text-model IDs only. Discovery is not a capability check.
 # Unknown models keep prompt-only JSON, explicitly reported in review attempts.
 OPENAI_STRUCTURED_REVIEW_MODELS = frozenset({
@@ -18,11 +28,13 @@ OPENAI_STRUCTURED_REVIEW_MODELS = frozenset({
     "gpt-4.1", "gpt-4.1-2025-04-14",
     "gpt-4.1-mini", "gpt-4.1-mini-2025-04-14",
     "gpt-4.1-nano", "gpt-4.1-nano-2025-04-14",
-})
+}) | frozenset(model for model, profile in OPENAI_MODEL_PROFILES.items() if profile["structuredReviews"])
 
 
 def review_format(provider: str, model: str) -> str:
-    return "json_schema" if provider == "openai" and model in OPENAI_STRUCTURED_REVIEW_MODELS else "prompt_json"
+    structured = (provider == "openai" and model in OPENAI_STRUCTURED_REVIEW_MODELS or
+                  provider == "anthropic" and ANTHROPIC_MODEL_PROFILES.get(model, {}).get("structuredReviews"))
+    return "json_schema" if structured else "prompt_json"
 
 
 class ProviderError(ValueError):
@@ -40,7 +52,7 @@ def _headers(provider: str, key: str) -> dict:
     key = key.strip()
     validate_credentials(provider, key)
     if provider == "anthropic":
-        return {"x-api-key": key, "anthropic-version": "2023-06-01"}
+        return {"x-api-key": key, "anthropic-version": "2026-10-21"}
     return {"Authorization": f"Bearer {key}"} if key else {}
 
 
@@ -62,6 +74,7 @@ def _http_error(provider: str, response: httpx.Response) -> str:
         "project_spend_limit_exceeded": "Project spending limit reached; check provider billing limits.",
         "organization_usage_limit_exceeded": "Organization usage limit reached; check provider usage limits.",
         "insufficient_quota": "API quota exhausted; check billing and usage limits.",
+        "billing_error": "Billing or payment problem; check provider billing and credits.",
         "rate_limit_exceeded": "Rate limit reached; wait before trying again.",
         "rate_limit_error": "Rate limit reached; wait before trying again.",
         "slow_down": "Requests are arriving too quickly; wait before trying again.",
@@ -87,6 +100,8 @@ def _http_error(provider: str, response: httpx.Response) -> str:
     if reason is None:
         if status == 401:
             reason = "Authentication failed; check the API key."
+        elif status == 402:
+            reason = reasons["billing_error"]
         elif status == 403:
             reason = "Access denied; check key permissions and model access."
         elif status == 404:
@@ -127,6 +142,13 @@ async def _request(client: httpx.AsyncClient, provider: str, path: str, key: str
         raise ProviderError(f"{PROVIDERS[provider]['name']}: Provider returned an invalid response; try again later.") from None
 
 async def list_models(provider: str, key: str) -> list[dict]:
+    catalog = {"openai": OPENAI_CATALOG, "anthropic": ANTHROPIC_CATALOG}.get(provider)
+    if catalog:
+        # Compatibility for direct API clients; the website reads this same
+        # catalog locally and sends no key/discovery request during setup.
+        validate_credentials(provider, key)
+        return [{"id": f"{provider}:{model['id']}", "provider": provider, "model": model["id"], "name": model["name"]}
+                for model in catalog["models"]]
     async with httpx.AsyncClient(timeout=15, trust_env=False) as client:
         data = await _request(client, provider, "/api/tags" if provider == "ollama" else "/v1/models", key)
     entries = data.get("models", []) if provider == "ollama" else data.get("data", [])
@@ -138,9 +160,6 @@ async def list_models(provider: str, key: str) -> list[dict]:
             continue
         model_id = entry.get("name") if provider == "ollama" else entry.get("id")
         if not isinstance(model_id, str) or len(model_id) > 150 or not re.fullmatch(r"[A-Za-z0-9_.:/-]+", model_id):
-            continue
-        if provider == "openai" and (not model_id.startswith(("gpt-", "o1", "o3", "o4"))
-                or any(kind in model_id for kind in ("audio", "realtime", "image", "transcribe", "tts", "search", "instruct", "gpt-3.5"))):
             continue
         display_name = entry.get("display_name")
         models.append({"id": f"{provider}:{model_id}", "provider": provider,
@@ -159,15 +178,20 @@ async def complete(client: httpx.AsyncClient, provider: str, model: str, key: st
     if provider == "openai":
         payload = {"model": model, "input": prompt, "instructions": instructions,
                    "max_output_tokens": limit, "store": False}
+        profile = OPENAI_MODEL_PROFILES.get(model)
+        if profile:
+            payload["reasoning"] = {"effort": profile["reasoningEffort"]}
+            payload["max_output_tokens"] = profile["reviewOutputTokens" if reviewer else "solutionOutputTokens"]
         if reviewer and review_format(provider, model) == "json_schema":
             # Keep semantic limits/available IDs in local validation. This uses
             # the small common strict-schema subset, not Chat Completions syntax.
             payload["text"] = {"format": {"type": "json_schema", "name": "review_choice", "strict": True,
-                "schema": {"type": "object", "properties": {
-                    "candidateId": {"type": ["string", "null"]}, "rationale": {"type": "string"}},
-                    "required": ["candidateId", "rationale"], "additionalProperties": False}}}
+                "schema": REVIEW_SCHEMA}}
         data = await _request(client, provider, "/v1/responses", key, payload)
         if data.get("status") != "completed":
+            details = data.get("incomplete_details")
+            if isinstance(details, dict) and details.get("reason") == "max_output_tokens":
+                raise ProviderError("OpenAI reached its output limit before finishing; choose another model or shorten the prompt")
             raise ProviderError("OpenAI returned an incomplete response")
         output = data.get("output", [])
         if not isinstance(output, list):
@@ -185,11 +209,24 @@ async def complete(client: httpx.AsyncClient, provider: str, model: str, key: st
         text = "\n".join(_parts(item.get("content", []), "output_text")
                          for item in output if isinstance(item, dict))
     elif provider == "anthropic":
-        data = await _request(client, provider, "/v1/messages", key,
-            {"model": model, "max_tokens": limit, "system": instructions,
-             "messages": [{"role": "user", "content": prompt}]})
+        payload = {"model": model, "max_tokens": limit, "system": instructions,
+                   "messages": [{"role": "user", "content": prompt}]}
+        profile = ANTHROPIC_MODEL_PROFILES.get(model)
+        if profile:
+            # Thinking shares the output budget. Some recent models cannot
+            # disable it; Haiku 4.5 does not support adaptive thinking/effort.
+            payload["max_tokens"] = profile["reviewOutputTokens" if reviewer else "solutionOutputTokens"]
+            payload["thinking"] = {"type": profile["thinking"]}
+            output_config = {"effort": profile["effort"]} if "effort" in profile else {}
+            if reviewer and review_format(provider, model) == "json_schema":
+                output_config["format"] = {"type": "json_schema", "schema": REVIEW_SCHEMA}
+            if output_config:
+                payload["output_config"] = output_config
+        data = await _request(client, provider, "/v1/messages", key, payload)
         if data.get("stop_reason") == "refusal":
             raise ProviderRefusal("Anthropic refused the request")
+        if data.get("stop_reason") == "max_tokens":
+            raise ProviderError("Anthropic reached its output limit before finishing; choose another model or shorten the prompt")
         if data.get("stop_reason") not in ("end_turn", "stop_sequence"):
             raise ProviderError("Anthropic returned an incomplete response")
         text = _parts(data.get("content", []), "text")

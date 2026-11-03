@@ -7,6 +7,7 @@ import ReviewerList from './ReviewerList'
 import DecisionDetails from './DecisionDetails'
 import { describeOutcome, outputName } from './result'
 import { createApiClient, initialProviders, offlineProviders, type Connection } from './api'
+import { hasModelCatalog } from './modelCatalog'
 import { defaultOfflineScenario, offlineEnabled, offlineModels, offlineScenarios, type OfflineScenario } from './offline'
 const defaultCriteria = 'Choose the answer that best addresses the question. Assess accuracy, feasibility, relevant detail, and uncertainty. Explain your choice.'
 const presetAgents = (agents: OfflineScenario['config']['solutions']): Agent[] => agents.map(({ id, provider, model }) => ({ id, modelId: `${provider}:${model}` }))
@@ -151,7 +152,9 @@ function App() {
       setSolutions(fill)
       setReviewers(fill)
       setKey('')
-      setConnectionStatus(`${connection?.name} connected. ${data.models.length} models available. Add another provider or choose Done to assign models.`)
+      setConnectionStatus(catalogConnection
+        ? `${connection?.name} configured. ${data.models.length} catalog models loaded. Key and model access are checked when you run. Choose Done to assign models or add another provider.`
+        : `${connection?.name} connected. ${data.models.length} models available. Add another provider or choose Done to assign models.`)
       setProvider(providers.find(item => !nextModels.some(model => model.provider === item.id))?.id ?? provider)
       changed()
     } catch (failure) {
@@ -221,6 +224,7 @@ function App() {
   }
 
   const connection = providers.find((item) => item.id === provider)
+  const catalogConnection = !offline && hasModelCatalog(provider)
   const connectedProviders = providers.filter(item => models.some(model => model.provider === item.id))
   const names = outputName
   const outcome = result ? describeOutcome(result) : null
@@ -260,8 +264,8 @@ function App() {
     <main>
       {page === 'result' && result?.winner ? <WinnerPage result={result} providers={providers} onBack={backToSetup} /> : <>
       {!offline && <section className="connection-setup" aria-label="Provider connections">
-        <div><h2>{connectedProviders.length ? 'Connected providers' : 'Connect your models'}</h2>
-          <p>{connectedProviders.length ? connectedProviders.map(item => item.name).join(' · ') : 'Enter your API keys to load models for solution and reviewer agents.'}</p>
+        <div><h2>{connectedProviders.length ? 'Provider connections' : 'Connect your models'}</h2>
+          <p>{connectedProviders.length ? connectedProviders.map(item => item.name).join(' · ') : 'Enter your API keys to configure solution and reviewer models.'}</p>
           <p>Keys stay in memory for this page and are cleared on refresh. You can connect several providers.</p></div>
         <button className={connectedProviders.length ? 'plain-button' : 'primary-button'} type="button" disabled={busy} onClick={openConnections}>
           <KeyRound size={17} /> {connectedProviders.length === providers.length ? 'Manage connections' : connectedProviders.length ? 'Add another provider' : 'Connect a provider'}
@@ -351,20 +355,23 @@ function App() {
       <div className="dialog-header"><h2 id="connections-title">Connections</h2><button type="button" className="icon-button" title="Close connections" aria-label="Close connections" disabled={connecting} onClick={() => { setKey(''); dialog.current?.close() }}><X size={19} /></button></div>
       <p id="connections-help" className="connection-help">{offline
         ? <>API-key entry is hidden in offline demo mode. <a href={window.location.pathname}>Exit demo to connect providers</a>.</>
-        : 'Connect providers one at a time, then assign their models to any solution or reviewer agent. Keys stay in memory for this page and are cleared on refresh.'}</p>
+        : 'Configure providers one at a time, then assign their models to any solution or reviewer agent. Keys stay in memory for this page and are cleared on refresh.'}</p>
+      {!offline && <p className="policy-help" id="key-privacy">During a run, this website sends the required keys to its server, then to the matching providers. Only enter keys if you trust the site operator. Disconnect or refresh to clear them from this page.</p>}
       {connectedProviders.map((item) =>
-        <div className="connected-row" key={item.id}><span><Check size={15} /> {item.name} · {models.filter(model => model.provider === item.id).length} models</span>
+        <div className="connected-row" key={item.id}><span><Check size={15} /> {item.name} · {models.filter(model => model.provider === item.id).length} {!offline && hasModelCatalog(item.id) ? 'catalog models' : 'models'}</span>
           <button type="button" className="icon-button" title={`Disconnect ${item.name}`} aria-label={`Disconnect ${item.name}`} disabled={connecting} onClick={() => disconnect(item.id)}><X size={16} /></button></div>)}
       <p className="connection-status" role="status" aria-atomic="true">{connectionStatus}</p>
       <form onSubmit={connect}><label htmlFor="provider">Provider</label><select id="provider" disabled={connecting} value={provider} onChange={(event) => { setProvider(event.target.value as Provider); setKey(''); setConnectionError('') }}>
-        {providers.map((item) => <option key={item.id} value={item.id}>{item.name}{connectedProviders.some(connected => connected.id === item.id) ? ' · Connected' : ''}</option>)}</select>
+        {providers.map((item) => <option key={item.id} value={item.id}>{item.name}{connectedProviders.some(connected => connected.id === item.id) ? !offline && hasModelCatalog(item.id) ? ' · Configured' : ' · Connected' : ''}</option>)}</select>
         {offline ? <p className="policy-help">Demo connection: loads local model fixtures. No API key required.</p> : <>
           <label htmlFor="provider-key">API key {connection?.keyRequired ? '' : '(optional)'}</label>
-          <input ref={keyField} id="provider-key" type="password" autoComplete="off" spellCheck={false} aria-invalid={!!connectionError} aria-describedby={connectionError ? 'connection-error' : undefined} disabled={connecting} value={key} onChange={(event) => setKey(event.target.value)} />
-          {connectedProviders.some(item => item.id === provider) && <p className="policy-help">Enter a key to update this connection. The current connection stays active if the update fails.</p>}
+          <input ref={keyField} id="provider-key" type="password" autoComplete="off" spellCheck={false} aria-invalid={!!connectionError} aria-describedby={['key-privacy', connectionError ? 'connection-error' : ''].filter(Boolean).join(' ')} disabled={connecting} value={key} onChange={(event) => setKey(event.target.value)} />
+          {connectedProviders.some(item => item.id === provider) && <p className="policy-help">{catalogConnection
+            ? 'Enter a key to replace the configured key. It will be checked when you run.'
+            : 'Enter a key to update this connection. The current connection stays active if the update fails.'}</p>}
         </>}
         {connectionError && <p id="connection-error" className="error-text" role="alert">{connectionError}</p>}
-        <button type="submit" className="primary-button" disabled={connecting}>{connecting && <LoaderCircle className="spin" size={16} />}{connecting ? 'Connecting' : offline ? 'Load models' : connectedProviders.some(item => item.id === provider) ? 'Update connection' : 'Connect provider'}</button>
+        <button type="submit" className="primary-button" disabled={connecting}>{connecting && <LoaderCircle className="spin" size={16} />}{connecting ? 'Connecting' : offline ? 'Load models' : catalogConnection ? connectedProviders.some(item => item.id === provider) ? 'Update key' : `Configure ${connection?.name}` : connectedProviders.some(item => item.id === provider) ? 'Update connection' : 'Connect provider'}</button>
       </form>
       <div className="connection-actions"><button type="button" className="plain-button" disabled={connecting} onClick={() => { setKey(''); dialog.current?.close() }}>Done</button></div>
     </dialog>
