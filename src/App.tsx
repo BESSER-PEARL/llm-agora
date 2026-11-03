@@ -32,6 +32,7 @@ function App() {
   const [key, setKey] = useState('')
   const [connecting, setConnecting] = useState(false)
   const [connectionError, setConnectionError] = useState('')
+  const [connectionStatus, setConnectionStatus] = useState('')
   const [error, setError] = useState('')
   const [running, setBusy] = useState(false)
   const [pending, setPending] = useState<RunResult | null>(null)
@@ -43,6 +44,7 @@ function App() {
   const [tab, setTab] = useState<'outcome' | 'answers' | 'reviews'>('outcome')
   const [copied, setCopied] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
+  const keyField = useRef<HTMLInputElement>(null)
   const promptField = useRef<HTMLTextAreaElement>(null)
   const resultHeading = useRef<HTMLHeadingElement>(null)
 
@@ -106,7 +108,7 @@ function App() {
     setReviewers(presetAgents(next.config.reviewers))
     setModels(next.connectionError ? [] : presetModels())
     setCredentials({})
-    setConnectionError(''); setKey(''); setCopied(''); setTab('outcome')
+    setConnectionError(''); setConnectionStatus(''); setKey(''); setCopied(''); setTab('outcome')
     setStrategy(next.config.strategy)
     setThreshold(String((next.config.ratio ?? 0.5) * 100))
     setLeaderId(next.config.leaderId ?? 'reviewer_1')
@@ -119,16 +121,29 @@ function App() {
     else setReviewers(update)
   }
 
+  function openConnections() {
+    setKey(''); setConnectionError(''); setConnectionStatus('')
+    setProvider(providers.find(item => !models.some(model => model.provider === item.id))?.id ?? provider)
+    dialog.current?.showModal()
+  }
+
   async function connect(event: FormEvent) {
     event.preventDefault()
+    if (connecting) return
+    setConnectionStatus('')
+    if (!offline && connection?.keyRequired && !key.trim()) {
+      setConnectionError(`Enter an API key for ${connection.name}.`)
+      keyField.current?.focus()
+      return
+    }
     setConnecting(true)
     setConnectionError('')
     try {
-      const data = await api.models(provider, key)
+      const data = await api.models(provider, key.trim())
       if (!data.models.length) throw new Error('No available text models were found.')
       const nextModels = [...models.filter((model) => model.provider !== provider), ...data.models] as Model[]
       setModels(nextModels)
-      if (!offline) setCredentials((current) => ({ ...current, [provider]: key }))
+      if (!offline) setCredentials((current) => ({ ...current, [provider]: key.trim() }))
       const fill = (agents: Agent[]) => agents.map((agent, index) => ({
         ...agent, modelId: nextModels.some((model) => model.id === agent.modelId)
           ? agent.modelId : nextModels[index % nextModels.length].id,
@@ -136,8 +151,9 @@ function App() {
       setSolutions(fill)
       setReviewers(fill)
       setKey('')
+      setConnectionStatus(`${connection?.name} connected. ${data.models.length} models available. Add another provider or choose Done to assign models.`)
+      setProvider(providers.find(item => !nextModels.some(model => model.provider === item.id))?.id ?? provider)
       changed()
-      dialog.current?.close()
     } catch (failure) {
       setConnectionError(failure instanceof Error ? failure.message : 'Connection failed.')
     } finally { setConnecting(false) }
@@ -151,6 +167,9 @@ function App() {
       modelId: next.some((model) => model.id === agent.modelId) ? agent.modelId : next[0]?.id ?? '' }))
     setSolutions(clear)
     setReviewers(clear)
+    setKey(''); setConnectionError('')
+    setProvider(id)
+    setConnectionStatus(`${providers.find(item => item.id === id)?.name} disconnected. Its key was cleared.${next.length ? ' Affected agents now use an available model.' : ' Connect a provider to assign models again.'}`)
     changed()
   }
 
@@ -202,6 +221,7 @@ function App() {
   }
 
   const connection = providers.find((item) => item.id === provider)
+  const connectedProviders = providers.filter(item => models.some(model => model.provider === item.id))
   const names = outputName
   const outcome = result ? describeOutcome(result) : null
 
@@ -216,7 +236,7 @@ function App() {
 
   return <div className="app">
     <header className="app-header"><div className="brand"><img className="brand-logo" src="/besser-logo.png" alt="BESSER" width="128" height="34" /><h1>Governed answers</h1></div>
-      <div className="header-actions">{page === 'setup' && <button className="plain-button" type="button" disabled={busy} onClick={() => { setConnectionError(''); dialog.current?.showModal() }}>
+      <div className="header-actions">{page === 'setup' && <button className="plain-button" type="button" disabled={busy} onClick={openConnections}>
         <KeyRound size={17} /> Connections <span className="connection-count">{new Set(models.map((model) => model.provider)).size}</span>
       </button>}<button className="icon-button theme-toggle" type="button" aria-label="Dark mode" aria-pressed={theme === 'dark'}
         title={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`} onClick={toggleTheme}>
@@ -239,6 +259,14 @@ function App() {
     <p className="sr-only" role="status" aria-atomic="true">{!running ? outcome?.announcement : ''}</p>
     <main>
       {page === 'result' && result?.winner ? <WinnerPage result={result} providers={providers} onBack={backToSetup} /> : <>
+      {!offline && <section className="connection-setup" aria-label="Provider connections">
+        <div><h2>{connectedProviders.length ? 'Connected providers' : 'Connect your models'}</h2>
+          <p>{connectedProviders.length ? connectedProviders.map(item => item.name).join(' · ') : 'Enter your API keys to load models for solution and reviewer agents.'}</p>
+          <p>Keys stay in memory for this page and are cleared on refresh. You can connect several providers.</p></div>
+        <button className={connectedProviders.length ? 'plain-button' : 'primary-button'} type="button" disabled={busy} onClick={openConnections}>
+          <KeyRound size={17} /> {connectedProviders.length === providers.length ? 'Manage connections' : connectedProviders.length ? 'Add another provider' : 'Connect a provider'}
+        </button>
+      </section>}
       <form onSubmit={run} noValidate>
         <label className="prompt-label" htmlFor="prompt">Your prompt</label>
         <textarea ref={promptField} id="prompt" className="prompt-input" rows={4} maxLength={20000} value={prompt}
@@ -318,21 +346,27 @@ function App() {
       </section>}
       </>}
     </main>
-    <dialog ref={dialog} className="connection-dialog" aria-labelledby="connections-title"
+    <dialog ref={dialog} className="connection-dialog" aria-labelledby="connections-title" aria-describedby="connections-help"
       onCancel={(event) => { if (connecting) event.preventDefault(); else setKey('') }}>
       <div className="dialog-header"><h2 id="connections-title">Connections</h2><button type="button" className="icon-button" title="Close connections" aria-label="Close connections" disabled={connecting} onClick={() => { setKey(''); dialog.current?.close() }}><X size={19} /></button></div>
-      {providers.filter((item) => models.some((model) => model.provider === item.id)).map((item) =>
-        <div className="connected-row" key={item.id}><span><Check size={15} /> {item.name}</span>
+      <p id="connections-help" className="connection-help">{offline
+        ? <>API-key entry is hidden in offline demo mode. <a href={window.location.pathname}>Exit demo to connect providers</a>.</>
+        : 'Connect providers one at a time, then assign their models to any solution or reviewer agent. Keys stay in memory for this page and are cleared on refresh.'}</p>
+      {connectedProviders.map((item) =>
+        <div className="connected-row" key={item.id}><span><Check size={15} /> {item.name} · {models.filter(model => model.provider === item.id).length} models</span>
           <button type="button" className="icon-button" title={`Disconnect ${item.name}`} aria-label={`Disconnect ${item.name}`} disabled={connecting} onClick={() => disconnect(item.id)}><X size={16} /></button></div>)}
+      <p className="connection-status" role="status" aria-atomic="true">{connectionStatus}</p>
       <form onSubmit={connect}><label htmlFor="provider">Provider</label><select id="provider" disabled={connecting} value={provider} onChange={(event) => { setProvider(event.target.value as Provider); setKey(''); setConnectionError('') }}>
-        {providers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
+        {providers.map((item) => <option key={item.id} value={item.id}>{item.name}{connectedProviders.some(connected => connected.id === item.id) ? ' · Connected' : ''}</option>)}</select>
         {offline ? <p className="policy-help">Demo connection: loads local model fixtures. No API key required.</p> : <>
           <label htmlFor="provider-key">API key {connection?.keyRequired ? '' : '(optional)'}</label>
-          <input id="provider-key" type="password" autoComplete="off" disabled={connecting} value={key} onChange={(event) => setKey(event.target.value)} />
+          <input ref={keyField} id="provider-key" type="password" autoComplete="off" spellCheck={false} aria-invalid={!!connectionError} aria-describedby={connectionError ? 'connection-error' : undefined} disabled={connecting} value={key} onChange={(event) => setKey(event.target.value)} />
+          {connectedProviders.some(item => item.id === provider) && <p className="policy-help">Enter a key to update this connection. The current connection stays active if the update fails.</p>}
         </>}
-        {connectionError && <p className="error-text" role="alert">{connectionError}</p>}
-        <button type="submit" className="primary-button" disabled={connecting}>{connecting && <LoaderCircle className="spin" size={16} />}{connecting ? 'Connecting' : 'Load models'}</button>
+        {connectionError && <p id="connection-error" className="error-text" role="alert">{connectionError}</p>}
+        <button type="submit" className="primary-button" disabled={connecting}>{connecting && <LoaderCircle className="spin" size={16} />}{connecting ? 'Connecting' : offline ? 'Load models' : connectedProviders.some(item => item.id === provider) ? 'Update connection' : 'Connect provider'}</button>
       </form>
+      <div className="connection-actions"><button type="button" className="plain-button" disabled={connecting} onClick={() => { setKey(''); dialog.current?.close() }}>Done</button></div>
     </dialog>
     {pending?.continuation && <ReviewerRetryDialog count={pending.continuation.reviewerIds.length} onDecision={decideRetry} />}
   </div>

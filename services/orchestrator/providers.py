@@ -43,6 +43,69 @@ def _headers(provider: str, key: str) -> dict:
         return {"x-api-key": key, "anthropic-version": "2023-06-01"}
     return {"Authorization": f"Bearer {key}"} if key else {}
 
+
+def _http_error(provider: str, response: httpx.Response) -> str:
+    """Translate provider diagnostics into fixed messages, never echoing bodies."""
+    status = response.status_code
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    error = body.get("error") if isinstance(body, dict) else None
+    error = error if isinstance(error, dict) else {}
+    code = error.get("code")
+    kind = error.get("type")
+    # Prefer specific codes over a broader type such as insufficient_quota.
+    reasons = {
+        "credit_balance_exhausted": "API credits exhausted; check provider billing.",
+        "organization_spend_limit_exceeded": "Organization spending limit reached; check provider billing limits.",
+        "project_spend_limit_exceeded": "Project spending limit reached; check provider billing limits.",
+        "organization_usage_limit_exceeded": "Organization usage limit reached; check provider usage limits.",
+        "insufficient_quota": "API quota exhausted; check billing and usage limits.",
+        "rate_limit_exceeded": "Rate limit reached; wait before trying again.",
+        "rate_limit_error": "Rate limit reached; wait before trying again.",
+        "slow_down": "Requests are arriving too quickly; wait before trying again.",
+        "model_not_found": "Selected model is unavailable or inaccessible; choose another model.",
+        "unsupported_model": "Selected model is incompatible with this app; choose another model.",
+        "model_not_supported": "Selected model is incompatible with this app; choose another model.",
+        "context_length_exceeded": "Model input limit exceeded; shorten the prompt or use a model with a larger context.",
+        "unsupported_parameter": "A request setting is unsupported by this model; choose another model.",
+    }
+    reason = reasons.get(code) if isinstance(code, str) else None
+    if reason is None and isinstance(kind, str):
+        reason = reasons.get(kind)
+    # Some model incompatibilities have no code. Recognize only these narrow
+    # endpoint diagnostics; the original message is never returned or stored.
+    message = error.get("message")
+    if reason is None and status in (400, 404) and isinstance(message, str):
+        diagnostic = message[:2000].lower()
+        if "model" in diagnostic and any(phrase in diagnostic for phrase in (
+            "not supported with the responses api", "does not support the responses api",
+            "not supported in the v1/responses endpoint",
+        )):
+            reason = reasons["unsupported_model"]
+    if reason is None:
+        if status == 401:
+            reason = "Authentication failed; check the API key."
+        elif status == 403:
+            reason = "Access denied; check key permissions and model access."
+        elif status == 404:
+            reason = "Requested model or endpoint was not found; check the model and provider address."
+        elif status == 429:
+            reason = "Request limit reached; check rate limits and billing."
+        elif status in (408, 504):
+            reason = "Provider timed out; try again later."
+        elif status >= 500:
+            reason = "Provider service error; try again later."
+        elif status == 413:
+            reason = "Request too large; shorten the prompt or use fewer agents."
+        elif status in (400, 422):
+            reason = "Request rejected; the selected model or request settings may be incompatible."
+        else:
+            reason = "Request failed; check the provider connection and model."
+    return f"{PROVIDERS[provider]['name']} (HTTP {status}): {reason}"
+
+
 async def _request(client: httpx.AsyncClient, provider: str, path: str, key: str, payload=None):
     try:
         response = await client.request("GET" if payload is None else "POST",
@@ -53,12 +116,15 @@ async def _request(client: httpx.AsyncClient, provider: str, path: str, key: str
             raise ValueError("Invalid provider response")
         return data
     except httpx.TimeoutException:
-        raise ProviderError(f"{PROVIDERS[provider]['name']} timed out") from None
-    except (httpx.HTTPError, ValueError) as error:
-        if isinstance(error, ProviderError):
-            raise
-        # Provider response bodies and credentials never enter user-facing errors.
-        raise ProviderError(f"Could not complete the {PROVIDERS[provider]['name']} request; check the connection and model") from None
+        raise ProviderError(f"{PROVIDERS[provider]['name']}: Request timed out; try again later.") from None
+    except httpx.HTTPStatusError as error:
+        raise ProviderError(_http_error(provider, error.response)) from None
+    except httpx.HTTPError:
+        raise ProviderError(f"{PROVIDERS[provider]['name']}: Connection failed; check the network and provider address.") from None
+    except ProviderError:
+        raise
+    except ValueError:
+        raise ProviderError(f"{PROVIDERS[provider]['name']}: Provider returned an invalid response; try again later.") from None
 
 async def list_models(provider: str, key: str) -> list[dict]:
     async with httpx.AsyncClient(timeout=15, trust_env=False) as client:

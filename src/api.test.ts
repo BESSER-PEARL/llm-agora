@@ -21,6 +21,30 @@ function mockResponse(reply: unknown) {
   return fetch
 }
 
+describe('provider connections', () => {
+  it('discovers each provider using the key entered for that provider', async () => {
+    const fetch = mockResponse({ models: [] })
+    const api = createApiClient(false)
+    await api.models('openai', 'artificial-openai')
+    await api.models('anthropic', 'artificial-anthropic')
+    expect(fetch.mock.calls.map(call => [call[0], JSON.parse(call[1].body)])).toEqual([
+      ['/api/models', { provider: 'openai', key: 'artificial-openai' }],
+      ['/api/models', { provider: 'anthropic', key: 'artificial-anthropic' }],
+    ])
+  })
+
+  it('sends both assigned provider keys and excludes an unused connection', async () => {
+    const fetch = mockResponse({})
+    const config = pendingRun().config
+    await createApiClient(false).run(config, {
+      openai: 'artificial-openai', anthropic: 'artificial-anthropic', litellm: 'unused',
+    })
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ config, credentials: {
+      openai: 'artificial-openai', anthropic: 'artificial-anthropic',
+    } })
+  })
+})
+
 describe('reviewer confirmation transport', () => {
   it('returns the first-round result without automatically issuing a recovery request', async () => {
     const pending = pendingRun()
