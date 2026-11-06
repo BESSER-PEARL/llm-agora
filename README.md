@@ -1,23 +1,34 @@
 # Governed answers
 
-A local, no-code app: independent solution models answer a prompt, reviewers choose among those answers, and the Governance Decision Engine selects the winner.
+A local research prototype for selecting an answer from several language models. Solution agents answer independently, reviewers choose an answer or abstain, and the BESSER Governance Decision Engine applies a voting policy. The selected answer is returned unchanged.
+
+The app uses a [React/TypeScript frontend](src/) and a [Python/FastAPI backend](services/orchestrator/).
 
 ## Run locally
 
-Use Python 3.12 and Node.js 20.19+ or 22.12+. Run installation commands from this repository root:
+Use Python 3.12 and Node.js 20.19+ or 22.12+. After cloning the repository, run all commands from its root directory.
 
-```powershell
+```sh
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r services\orchestrator\requirements.txt
-npm install
 ```
 
-The supplied `environment.yml` is an alternative Conda environment. The requirements install the bundled `packages/besser_governance_engine-1.1.0.dev1-py3-none-any.whl`. It contains the authorized local engine change; version 1.0.0 on PyPI does not have the choice-ballot API. No sibling checkout or `PYTHONPATH` is required.
+Activate the environment:
+
+- Windows PowerShell: `.\.venv\Scripts\Activate.ps1`
+- macOS/Linux: `source .venv/bin/activate` (use `python3` above if needed).
+
+Then install dependencies:
+
+```sh
+python -m pip install -r services/orchestrator/requirements.txt
+npm ci
+```
+
+The Python requirements install the bundled [BESSER engine development wheel](packages/besser_governance_engine-1.1.0.dev1-py3-none-any.whl), which provides the choice-voting API. No separate engine checkout is needed. Alternatively, create and activate the Conda environment in [environment.yml](environment.yml), then run the same dependency installation commands.
 
 Start the API and website in separate terminals:
 
-```powershell
+```sh
 # Terminal 1, with the Python environment activated
 python -m uvicorn services.orchestrator.server:app --host 127.0.0.1 --port 8000
 
@@ -27,57 +38,59 @@ npm run dev -- --host 127.0.0.1
 
 Open the address printed by Vite, normally [http://127.0.0.1:5173/](http://127.0.0.1:5173/). Both servers are required. Keep them bound to loopback; this prototype is not an authenticated public service.
 
-## Use
+## Try the offline demo
 
-1. Open **Connections**, select a provider, and load its available models.
+With the Python API running, use `npm run dev:offline` instead of `npm run dev` in the second terminal. This opens `/?offline=1`. After dependency installation, no internet access, model services, or API keys are needed.
+
+Choose a scenario and click **Run** to inspect the result. **Reload preset** restores the scenario inputs; **Exit demo** returns to live mode.
+
+Presets supply artificial answers and reviews; the real governance engine calculates outcomes. They cover all four policies, ties, abstentions, thresholds, missing reviews, and generation failures. Separate presets simulate connection and request errors. Demo inputs are in [fixtures/demo/scenarios.json](fixtures/demo/scenarios.json); tests compare engine results with [expected outcomes](fixtures/demo/expected-results.json).
+
+## Run with models
+
+1. Open **Connections** and configure one or more providers.
 2. Enter a prompt and, optionally, review criteria.
 3. Choose 2-5 solution agents and 1-5 reviewers, with a model for each.
-4. Choose governance and its threshold or leader, then click **Run**. View the selected answer, all answers, and reviewer choices.
+4. Choose a governance policy and its threshold or leader, then click **Run**. Inspect the selected answer, candidate answers, and reviewer choices.
 
-Solutions are generated once and every reviewer runs once. If any completed reviewer responses cannot be validated, a confirmation dialog offers **Retry N reviewers** or **Continue without retry**. Retry asks only those reviewers once more, using the same models, question, criteria, and candidate answers plus formatting instructions. Successful answers and valid reviews are preserved. Continue, Escape, or closing the dialog finishes without retrying. Invalid reviews remain missing; only an explicitly validated `null` choice counts as abstention. Provider failures, refusals, and incomplete provider responses do not trigger this dialog. A second invalid response finishes without another prompt.
+| Provider | Setup |
+| --- | --- |
+| OpenAI / Anthropic | Enter an API key. Models come from bundled catalogs; key validity and model access are checked when running. |
+| Ollama | Start a local service at `http://127.0.0.1:11434`; models are discovered from it. |
+| LiteLLM | Start an OpenAI-compatible proxy at `http://127.0.0.1:4000`; models are discovered from it. |
 
-The sun/moon button switches between light and dark mode. On your first visit the app follows your system appearance; an explicit choice is remembered locally. BESSER branding and the Sora font are served with the app, without external font requests.
+Set `OLLAMA_BASE_URL` or `LITELLM_BASE_URL` before starting the API to change those addresses. Hosted model calls, including approved retries, can incur provider charges.
 
-Results distinguish **Answer generation failed** (too few answers to review), **Review incomplete** (the engine remains pending because eligible reviews are missing), and **No answer selected** (a closed ballot with a tie, an unmet threshold, or insufficient participation). Missing reviews and explicit abstentions are listed separately using the engine's results. Review cards distinguish invalid responses and failed requests, and identify the leader and advisory reviewers. Once the configured reviewer attempts finish, an incomplete run does not collect further reviews. A pending ballot is not shown as closed or expired.
+API keys stay in browser memory until a request needs them, pass through the backend to the matching provider, and are not saved in browser storage, run results, continuation state, or application logs. Refreshing disconnects providers. Provider and proxy logging policies apply to requests sent to them.
 
-Supported connections are OpenAI, Anthropic, Ollama, and an OpenAI-compatible LiteLLM proxy. Ollama defaults to `http://127.0.0.1:11434`; LiteLLM defaults to `http://127.0.0.1:4000`. Administrators can set `OLLAMA_BASE_URL` or `LITELLM_BASE_URL` before starting the API. Hosted providers need API keys. Running models can incur provider charges.
+## Governance behavior
 
-API keys live in browser memory and are not stored in localStorage, sessionStorage, continuation state, run results, or application logs. Initial requests include keys for the configured agents; approved retries resend only keys for the affected reviewers' providers. Continuing without retry sends no keys. Refreshing disconnects providers. Keys are sent only to their matching configured provider; a configured proxy may keep its own logs.
+Only successful solution answers enter the ballot; at least two are required. Reviewers receive candidate IDs and answer text, without provider identities or other reviewers' choices. The engine owns all counting and winner selection.
 
-## Offline engine demo
+| Policy | Selection rule |
+| --- | --- |
+| Most votes (plurality) | The unique highest count wins, even below 50%. Every reviewer must make a valid choice; abstentions do not satisfy its full quorum. |
+| Majority | The unique highest count must exceed the threshold as a share of valid choices, excluding abstentions. Default: 50%. |
+| Absolute majority | The unique highest count must exceed the threshold as a share of all eligible reviewers, including abstentions. Default: 50%. |
+| Leader-driven | The designated reviewer's choice wins; other reviews are advisory. An abstaining leader selects no answer; a missing or invalid leader review leaves the run incomplete. |
 
-Start the Python API as above, then run `npm run dev:offline` in the second terminal. This opens `/?offline=1`. Both servers are required; model services, API keys, and internet access are unnecessary.
+Thresholds accept 0-100%. Ties never select a winner, and threshold policies require at least one valid choice. Exactly meeting a threshold fails, except that unanimity passes at 100% under the engine's boundary convention.
 
-The demo supplies artificial solution answers and reviewer responses. Each Run sends the selected preset to `/api/demo/runs`, where the real Governance Decision Engine calculates the counts and outcome using the same policy compilation and review validation as live runs. The banner identifies the artificial model inputs and shows the engine version after a run. There is no predefined-result fallback if the API or engine fails.
+Each solution and reviewer runs once initially. Invalid completed reviews prompt a choice to retry only those reviewers once or continue without retry; successful answers and valid reviews are preserved. Provider failures, refusals, and incomplete responses do not trigger this retry. Invalid or failed reviews remain missing; abstention requires a validated `null` choice.
 
-The 14 governance presets cover the four strategies, ties, abstentions, thresholds, missing reviews, and partial generation failure. A further preset checks the backend's insufficient-answer guard. The connection-error and request-error presets explicitly simulate communication failures; they do not evaluate a policy. Invalid completed responses use the same confirmation flow with artificial recovery responses and no provider access. Reviews that are still missing after continuing or retrying produce incomplete runs.
+Results distinguish **Answer generation failed**, **Review incomplete** (the engine is pending because eligible reviews are missing), and **No answer selected** (a closed ballot without a winner). An incomplete run collects no further reviews after the configured attempts.
 
-Choose a scenario, click **Run**, and inspect the result. **Reload preset** restores its fixed inputs after edits. Provider discovery in this mode is artificial and never calls a provider. **Exit demo** returns to live mode.
+## Prototype limits
 
-The **Leader: invalid choice** preset demonstrates a successful approved retry. **Reviews: invalid and failed** demonstrates an invalid recovery staying missing. Demo inputs live in `fixtures/demo/scenarios.json`, with optional `retryText` artificial recovery responses; otherwise the initial response repeats. Independent expected outcomes live in `fixtures/demo/expected-results.json` and are used only by tests; invalid-review expectations describe continuing without retry. This separates governance regressions from provider access and LLM-output problems.
-
-## V1 boundary
-
-The engine owns all counting and winner selection. The dropdown offers:
-
-- **Most votes (plurality)**: the unique highest count wins, even below 50%. Every reviewer must make a valid choice; abstentions do not satisfy its full quorum. The server compiles this option to `MajorityPolicy` with `ElementList` and `ratio: 0.0`; the engine selects the winner in ordinary policy mode without an external plurality flag.
-- **Majority** (`MajorityPolicy`): the unique highest count must exceed the selected ratio of valid choices. Abstentions do not enter the denominator. The default threshold is 50%.
-- **Absolute majority** (`AbsoluteMajorityPolicy`): the unique highest count must exceed the selected ratio of all eligible reviewers, including abstentions. The default threshold is 50%.
-- **Leader-driven** (`LeaderDrivenPolicy`): only the selected reviewer is a policy participant; their choice wins. All other reviewers still review independently and their reviews are advisory. A missing/invalid leader choice produces an incomplete ballot; abstaining produces no winner. No fallback is used.
-
-Thresholds accept 0-100%. A tie never selects a winner, including at low thresholds. Exactly meeting a threshold fails, except unanimity also passes at 100%, matching the Boolean engine's boundary convention. Threshold policies require at least one valid choice. Failed or malformed eligible reviews remain missing and keep the ballot pending until its deadline; the app reports an incomplete run rather than waiting a day.
-
-Only successful solution answers enter the ballot; at least two are required. Reviewers receive candidate IDs and original text, not provider identities or other reviewers' choices. The selected text is returned unchanged, not synthesized.
-
-Runs use an in-memory workflow with a single-use continuation when reviewer confirmation is needed. The backend retains the original inputs and validated choices, enforces the retry budget, and performs final engine evaluation. Pending continuations expire after 15 minutes; at most 32 are retained per API process, with older entries evicted when full. Restarting the API or refreshing the browser loses the ability to continue that run. Use a single API worker for this local prototype. There is no durable history, job queue, or browsing/URL-verification tool. The engine supports deadlines, but this app does not wait a day for missing reviewers: it reports the ballot as pending and the run as incomplete. Iterative consensus, fallback, and weighted choice remain out of scope. Agent weighting differs from declared vote value in the Boolean engine, so no generic weight control is exposed. See `.claude/governance-options-2026-10-09.md` for the contract audit and explicit choice extensions.
+Use a single API worker. Runs are held in memory, with no durable history or job queue. Pending retry decisions expire after 15 minutes and can be evicted when capacity is reached. Refreshing the browser or restarting the API loses the ability to continue a run. There is no browsing or URL verification, iterative consensus, fallback selection, or weighted voting.
 
 ## Verify
 
-```powershell
+```sh
 npm test
 npm run build
 python -m pytest services/orchestrator -q
 python -m pip check
 ```
 
-Backend tests use stubbed provider responses with the real packaged engine. They do not make paid model calls. Implementation notes and visual verification are in `.claude/`.
+Run these commands with the Python environment activated. Backend tests use stubbed provider responses with the real packaged engine and make no paid model calls.
