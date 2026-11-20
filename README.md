@@ -1,6 +1,10 @@
 # Governed answers
 
-A local research prototype for selecting an answer from several language models. Solution agents answer independently, reviewers choose an answer or abstain, and the BESSER Governance Decision Engine applies a voting policy. The selected answer is returned unchanged.
+Governed Answers is a local demonstrator for exploring how governance policies select among answers written by LLM agents. 
+Solution agents answer the same prompt independently, and reviewers choose a candidate or abstain. 
+The app translates the policy settings into [Governance DSL](https://github.com/BESSER-PEARL/governanceDSL), and the [Governance Decision Engine](https://github.com/BESSER-PEARL/GovernanceDecisionEngine) evaluates the ballot. 
+You can inspect the candidate answers, the reviewers’ choices, and the decision. 
+When a candidate wins, the app returns its original answer.
 
 The app uses a [React/TypeScript frontend](src/) and a [Python/FastAPI backend](services/orchestrator/).
 
@@ -36,7 +40,7 @@ python -m uvicorn services.orchestrator.server:app --host 127.0.0.1 --port 8000
 npm run dev -- --host 127.0.0.1
 ```
 
-Open the address printed by Vite, normally [http://127.0.0.1:5173/](http://127.0.0.1:5173/). Both servers are required. Keep them bound to loopback; this prototype is not an authenticated public service.
+Open the address printed by Vite, normally [http://127.0.0.1:5173/](http://127.0.0.1:5173/). Both servers are required. 
 
 ## Try the offline demo
 
