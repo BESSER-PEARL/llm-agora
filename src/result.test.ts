@@ -16,6 +16,21 @@ function fixture(id: keyof typeof expectedResults): RunResult {
 }
 
 describe('outcome explanations', () => {
+  it('names the majority winner in the headline while clearly labelling the decision partial', () => {
+    const result = fixture('missing')
+    result.config.strategy = 'majority'
+    result.partialDecision = { status: 'selected', reason: 'threshold_met', winner: result.solutions[1],
+      counts: { solution_1: 0, solution_2: 2 }, validVoteCount: 2,
+      missingReviewerIds: ['reviewer_3'], abstainedReviewerIds: [] }
+    result.reviewRecovery = { token: 'saved' }
+    const description = describeOutcome(result)
+    expect(description.title).toBe('Answer 2 wins — partial decision')
+    expect(description.label).toBe('Partial decision')
+    expect(description.explanation).toContain('2 of 2 valid choices')
+    expect(description.explanation).toContain('1 review is missing')
+    expect(description.explanation).toContain('Run reviews only')
+    expect(result.winner).toBeNull()
+  })
   it.each([
     ['generation-failed', 'Answer generation failed', 'Failed', 'Reviews and governance evaluation were not run.'],
     ['missing', 'Review incomplete', 'Incomplete', 'remains pending because eligible reviews are missing'],

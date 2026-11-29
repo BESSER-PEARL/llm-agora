@@ -16,6 +16,19 @@ export function resizeAgents(agents: Agent[], count: number, kind: 'solution' | 
   })
 }
 
+export function buildReviewers(agents: Agent[], models: Model[], config: RunConfig): AgentConfig[] {
+  if (!agents.length) throw new Error('Choose at least one reviewer.')
+  const reviewers = agents.map(agent => {
+    const model = models.find(item => item.id === agent.modelId)
+    if (!model) throw new Error('Choose a connected model for every reviewer.')
+    return { id: agent.id, provider: model.provider, model: model.model }
+  })
+  if (config.strategy === 'leader_driven' && !reviewers.some(agent => agent.id === config.leaderId)) {
+    throw new Error('Keep the designated leader in the reviewer panel.')
+  }
+  return reviewers
+}
+
 export function buildConfig(prompt: string, criteria: string, solutions: Agent[], reviewers: Agent[], models: Model[], governance: Governance = { strategy: 'plurality' }): RunConfig {
   if (!prompt.trim()) throw new Error('Enter a prompt.')
   const resolve = (agents: Agent[]) => agents.map((agent) => {

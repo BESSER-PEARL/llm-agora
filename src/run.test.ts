@@ -1,9 +1,27 @@
 import { describe, expect, it } from 'vitest'
-import { buildConfig, resizeAgents, type Model } from './run'
+import { buildConfig, buildReviewers, resizeAgents, type Model } from './run'
 const models: Model[] = [{ id: 'ollama:one', provider: 'ollama', model: 'one', name: 'One' },
   { id: 'openai:two', provider: 'openai', model: 'two', name: 'Two' }]
 
 describe('run configuration', () => {
+  it('builds a replacement review panel even when the original solution provider is disconnected', () => {
+    const original = buildConfig('Question', '', resizeAgents([], 2, 'solution', models),
+      resizeAgents([], 3, 'reviewer', models), models)
+    const remaining = [models[0]]
+    const replacements = buildReviewers(resizeAgents([], 2, 'reviewer', remaining), remaining, original)
+    expect(replacements).toEqual([
+      { id: 'reviewer_1', provider: 'ollama', model: 'one' },
+      { id: 'reviewer_2', provider: 'ollama', model: 'one' },
+    ])
+    expect(original.solutions[1].provider).toBe('openai')
+  })
+
+  it('rejects missing reviewer models and removal of the original leader', () => {
+    const original = buildConfig('Question', '', resizeAgents([], 2, 'solution', models),
+      resizeAgents([], 3, 'reviewer', models), models, { strategy: 'leader_driven', leaderId: 'reviewer_3' })
+    expect(() => buildReviewers(resizeAgents([], 3, 'reviewer', models), [], original)).toThrow('connected model')
+    expect(() => buildReviewers(resizeAgents([], 2, 'reviewer', models), models, original)).toThrow('designated leader')
+  })
   it('preserves existing assignments when the agent count changes', () => {
     const agents = resizeAgents([], 2, 'solution', models)
     agents[0].modelId = models[1].id

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Check, Clipboard, KeyRound, LoaderCircle, MessagesSquare, Moon, Play, ShieldCheck, Sun, X } from 'lucide-react'
-import { buildConfig, resizeAgents, type Agent, type AgentConfig, type Model, type Output, type Provider, type RunResult, type Strategy } from './run'
+import { Check, Clipboard, KeyRound, LoaderCircle, MessagesSquare, Moon, ShieldCheck, Sun, X } from 'lucide-react'
+import { buildConfig, buildReviewers, resizeAgents, type Agent, type AgentConfig, type Model, type Output, type Provider, type RunResult, type Strategy } from './run'
 import WinnerPage from './WinnerPage'
 import ReviewerRetryDialog from './ReviewerRetryDialog'
-import ReviewRecoveryPanel from './ReviewRecoveryPanel'
+import RunActions from './RunActions'
 import ReviewerList from './ReviewerList'
 import DecisionDetails from './DecisionDetails'
 import PartialDecision from './PartialDecision'
@@ -121,7 +121,7 @@ function App() {
     changed()
   }
   function changeModel(kind: 'solution' | 'reviewer', id: string, modelId: string) {
-    changed()
+    changed(kind === 'reviewer' && !!result?.reviewRecovery)
     const update = (agents: Agent[]) => agents.map((agent) => agent.id === id ? { ...agent, modelId } : agent)
     if (kind === 'solution') setSolutions(update)
     else setReviewers(update)
@@ -239,6 +239,12 @@ function App() {
     }
   }
 
+  function runReviewsFromSetup() {
+    if (!result?.reviewRecovery || busy) return
+    try { void rerunReviews(buildReviewers(reviewers, models, result.config)) }
+    catch (failure) { setError(failure instanceof Error ? failure.message : 'Check the reviewer configuration.') }
+  }
+
   async function copy(output: Output) {
     try { await navigator.clipboard.writeText(output.text ?? ''); setCopied(output.id); setTimeout(() => setCopied(''), 1800) }
     catch { setError('Could not copy the answer.') }
@@ -310,7 +316,7 @@ function App() {
           <AgentGroup kind="solution" title="Solutions" agents={solutions} models={models} providers={providers}
             onCount={(count) => { changed(); setSolutions((current) => resizeAgents(current, count, 'solution', models)) }} onModel={changeModel} />
           <AgentGroup kind="reviewer" title="Reviewers" agents={reviewers} models={models} providers={providers}
-            onCount={(count) => { changed(); setReviewers((current) => resizeAgents(current, count, 'reviewer', models)); if (Number(leaderId.split('_')[1]) > count) setLeaderId('reviewer_1') }} onModel={changeModel} />
+            onCount={(count) => { changed(!!result?.reviewRecovery); setReviewers((current) => resizeAgents(current, count, 'reviewer', models)); if (Number(leaderId.split('_')[1]) > count && !result?.reviewRecovery) setLeaderId('reviewer_1') }} onModel={changeModel} />
         </fieldset>
         <div className="run-bar"><div className="governance-fields">
           <div className="rule-field"><label htmlFor="governance">Governance</label>
@@ -330,9 +336,10 @@ function App() {
               {reviewers.map((agent, index) => <option key={agent.id} value={agent.id}>Reviewer {index + 1}</option>)}
             </select>
           </div>}
-        </div><button className="primary-button" type="submit" disabled={busy}>
-          {running ? <LoaderCircle className="spin" size={17} /> : <Play size={16} />} {pending ? 'Waiting for decision' : running ? 'Running' : 'Run'}
-        </button></div>
+        </div><RunActions busy={busy} running={running} pending={!!pending} reviewOnlyRunning={reviewOnlyRunning}
+          canReviewOnly={!offline && !!result?.reviewRecovery} onReviewOnly={runReviewsFromSetup} /></div>
+        {!offline && result?.reviewRecovery && <p className="policy-help">Run starts new answers and reviews. Run reviews only uses the saved answers and the reviewer selections above. You can change reviewers or connections without losing the saved answers; the original prompt, criteria, and governance rule stay fixed.</p>}
+        {!offline && result?.status === 'incomplete' && !result.reviewRecovery && <p className="policy-help">This result has no saved-answer recovery token. Restart the backend and start a new run to enable partial decisions and review-only reruns.</p>}
         <p id="policy-help" className="policy-help">{strategy === 'plurality'
           ? 'The answer with the most votes wins, even with less than half of the votes. Every reviewer must choose an answer. A tie means no winner.'
           : strategy === 'majority'
@@ -352,9 +359,6 @@ function App() {
           <span className={`status ${result.status === 'failed' ? 'status-failed' : result.status === 'no_decision' ? 'status-neutral' : 'unresolved'}`}>{outcome.label}</span></div>
         <p id="outcome-description" className="outcome-reason">{outcome.explanation}</p>
         <PartialDecision result={result} />
-        {!offline && result.reviewRecovery && <ReviewRecoveryPanel key={result.reviewRecovery.token}
-          result={result} models={models} providers={providers} busy={busy}
-          onConnections={openConnections} onRerun={rerunReviews} />}
         <div className="tabs" role="tablist" aria-label="Result views">
           {([['outcome', 'Outcome'], ['answers', `Answers (${result.solutions.length})`], ['reviews', `Reviews (${result.reviews.length})`]] as const).map(([id, label]) =>
             <button type="button" key={id} role="tab" id={`tab-${id}`} aria-selected={tab === id} aria-controls={`panel-${id}`}

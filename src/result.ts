@@ -21,6 +21,12 @@ export function describeOutcome(result: RunResult): OutcomeDescription {
   if (result.status === 'selected' && result.winner) {
     return outcome('Selected answer', 'Selected', explainWinner(result))
   }
+  if (result.partialDecision?.winner) {
+    const partial = result.partialDecision
+    const winner = partial.winner!
+    return outcome(`${outputName(winner.id)} wins — partial decision`, 'Partial decision',
+      `${outputName(winner.id)} wins on the reviews received so far with ${partial.counts[winner.id]} of ${partial.validVoteCount} valid choices. This decision is partial because ${partial.missingReviewerIds.length} ${partial.missingReviewerIds.length === 1 ? 'review is' : 'reviews are'} missing.${result.reviewRecovery ? ' You can change reviewers and choose Run reviews only to reuse the saved answers.' : ''}`)
+  }
 
   const decision = result.decision
   const leaderId = result.config.strategy === 'leader_driven'
