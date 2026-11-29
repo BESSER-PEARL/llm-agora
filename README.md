@@ -30,21 +30,19 @@ npm ci
 
 The Python requirements install the bundled [BESSER engine development wheel](packages/besser_governance_engine-1.1.0.dev1-py3-none-any.whl), which provides the choice-voting API. No separate engine checkout is needed. Alternatively, create and activate the Conda environment in [environment.yml](environment.yml), then run the same dependency installation commands.
 
-Start the API and website in separate terminals:
+Start the API and website together:
 
 ```sh
-# Terminal 1, with the Python environment activated
-python -m uvicorn services.orchestrator.server:app --host 127.0.0.1 --port 8000
-
-# Terminal 2
-npm run dev -- --host 127.0.0.1
+npm run dev
 ```
 
-Open the address printed by Vite, normally [http://127.0.0.1:5173/](http://127.0.0.1:5173/). Both servers are required. 
+Open the address printed by Vite, normally [http://127.0.0.1:5173/](http://127.0.0.1:5173/). Press Ctrl+C to stop both servers. The launcher uses the repository's `.venv` automatically when present; otherwise it uses Python from your PATH (activate your Conda environment first if using Conda). If either server exits, the other is stopped too.
+
+To run the servers separately, use `python -m uvicorn services.orchestrator.server:app --host 127.0.0.1 --port 8000` in an activated Python environment and `npm run dev:frontend` in another terminal.
 
 ## Try the offline demo
 
-With the Python API running, use `npm run dev:offline` instead of `npm run dev` in the second terminal. This opens `/?offline=1`. After dependency installation, no internet access, model services, or API keys are needed.
+Use `npm run dev:offline` instead of `npm run dev` to start both servers and open `/?offline=1`. After dependency installation, no internet access, model services, or API keys are needed.
 
 Choose a scenario and click **Run** to inspect the result. **Reload preset** restores the scenario inputs; **Exit demo** returns to live mode.
 
