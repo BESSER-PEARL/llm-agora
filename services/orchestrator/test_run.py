@@ -19,6 +19,17 @@ from services.orchestrator.server import app
 client = TestClient(app)
 
 
+def test_http_run_accepts_more_agents_than_the_ui(monkeypatch):
+    fake_run(monkeypatch, [choice("solution_12")] * 13)
+    response = client.post("/api/runs", json=payload(solutions=12, reviewers=13))
+    assert response.status_code == 200
+    result = response.json()
+    assert result["status"] == "selected"
+    assert result["winner"]["id"] == "solution_12"
+    assert len(result["solutions"]) == 12
+    assert len(result["reviews"]) == 13
+
+
 @pytest.fixture(autouse=True)
 def clear_continuations():
     run._continuations.clear()
@@ -296,7 +307,7 @@ def test_invalid_completed_reviews_require_confirmation_after_the_whole_first_ro
     assert all(len(review["attempts"]) == 1 for review in initial["reviews"])
     assert evaluations == []
     final = decline_if_requested(initial)
-    assert len(evaluations) == 1
+    assert len(evaluations) == 2  # Authoritative pending ballot and separate partial preview.
     assert len(observed) == 5
     assert final["decision"]["missing_reviewer_ids"] == ["reviewer_1", "reviewer_3"]
     assert final["decision"]["abstained_reviewer_ids"] == []

@@ -27,9 +27,12 @@ export function describeOutcome(result: RunResult): OutcomeDescription {
     ? decision?.eligible_reviewer_ids[0] ?? result.config.leaderId : undefined
   if (result.status === 'incomplete' || decision?.status === 'pending') {
     const missingLeader = leaderId && decision?.missing_reviewer_ids.includes(leaderId)
+    const nextStep = result.reviewRecovery
+      ? 'You can reconfigure reviewers and rerun reviews using the saved answers.'
+      : 'This run will collect no further reviews.'
     return outcome('Review incomplete', 'Incomplete', missingLeader
-      ? `${outputName(leaderId)}, the designated leader, has no validated review. Advisory reviews cannot select an answer. The Governance Decision Engine remains pending; this run will collect no further reviews.`
-      : 'The Governance Decision Engine remains pending because eligible reviews are missing. This run will collect no further reviews.')
+      ? `${outputName(leaderId)}, the designated leader, has no validated review. Advisory reviews cannot select an answer. The Governance Decision Engine remains pending. ${nextStep}`
+      : `The Governance Decision Engine remains pending because eligible reviews are missing. ${nextStep}`)
   }
   if (result.status === 'no_decision') {
     const reason = decision?.reason ?? result.reason

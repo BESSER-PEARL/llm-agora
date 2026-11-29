@@ -1,4 +1,4 @@
-import type { Model, Provider, RunConfig, RunResult } from './run'
+import type { AgentConfig, Model, Provider, RunConfig, RunResult } from './run'
 import { defaultOfflineScenario, matchesOfflineConfig, offlineDelayMs, offlineModels, type OfflineScenario } from './offline'
 
 export type Connection = { id: Provider; name: string; keyRequired: boolean }
@@ -16,6 +16,7 @@ export type ApiClient = {
   models: (provider: Provider, key: string) => Promise<{ models: Model[] }>
   run: (config: RunConfig, credentials: Partial<Record<Provider, string>>) => Promise<RunResult>
   continueRun: (pending: RunResult, retry: boolean, credentials: Partial<Record<Provider, string>>) => Promise<RunResult>
+  rerunReviews: (previous: RunResult, reviewers: AgentConfig[], credentials: Partial<Record<Provider, string>>) => Promise<RunResult>
 }
 async function request<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(path, body === undefined ? undefined : {
@@ -64,6 +65,7 @@ export function createApiClient(offline: boolean, getScenario: () => OfflineScen
       return request<RunResult>('/api/demo/runs', { scenarioId: scenario.id, config })
     },
     continueRun: (pending, retry, credentials) => continueRun(true, pending, retry, credentials),
+    rerunReviews: async () => { throw new Error('Reviewer reconfiguration is available for live runs only.') },
   }
   return {
     health: () => request<Health>('/api/health'),
@@ -75,5 +77,11 @@ export function createApiClient(offline: boolean, getScenario: () => OfflineScen
     run: (config, credentials) => request<RunResult>('/api/runs', { config, credentials: neededCredentials(
       [...config.solutions, ...config.reviewers].map(agent => agent.provider), credentials) }),
     continueRun: (pending, retry, credentials) => continueRun(false, pending, retry, credentials),
+    rerunReviews: (previous, reviewers, credentials) => {
+      if (!previous.reviewRecovery) return Promise.reject(new Error('Saved answers are not available for another review.'))
+      return request<RunResult>(`/api/runs/${encodeURIComponent(previous.reviewRecovery.token)}/reviews`, {
+        reviewers, credentials: neededCredentials(reviewers.map(agent => agent.provider), credentials),
+      })
+    },
   }
 }

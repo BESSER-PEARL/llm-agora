@@ -92,6 +92,25 @@ describe('provider connections', () => {
 })
 
 describe('reviewer confirmation transport', () => {
+  it('reruns only reviewers with their keys and no client-supplied answers', async () => {
+    const previous = { ...pendingRun(), reviewRecovery: { token: 'saved/answers' } }
+    const fetch = mockResponse({})
+    const reviewers = [{ id: 'reviewer_1', provider: 'commandcode' as const, model: 'replacement' }]
+    await createApiClient(false).rerunReviews(previous, reviewers, { commandcode: 'needed', openai: 'solution-key' })
+    expect(fetch.mock.calls[0][0]).toBe('/api/runs/saved%2Fanswers/reviews')
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ reviewers, credentials: { commandcode: 'needed' } })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not start a new full run when recovery is unavailable or rejected', async () => {
+    const fetch = mockResponse({})
+    const api = createApiClient(false)
+    await expect(api.rerunReviews(pendingRun(), [], {})).rejects.toThrow('not available')
+    expect(fetch).not.toHaveBeenCalled()
+    fetch.mockResolvedValueOnce({ ok: false, json: async () => ({ detail: 'Saved answers expired' }) })
+    await expect(api.rerunReviews({ ...pendingRun(), reviewRecovery: { token: 'expired' } }, [], {})).rejects.toThrow('expired')
+    expect(fetch.mock.calls.map(call => call[0])).toEqual(['/api/runs/expired/reviews'])
+  })
   it('returns the first-round result without automatically issuing a recovery request', async () => {
     const pending = pendingRun()
     const fetch = mockResponse(pending)

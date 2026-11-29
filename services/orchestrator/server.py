@@ -3,10 +3,11 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from services.orchestrator.demo import DemoError, continue_demo_run, execute_demo_run
-from services.orchestrator.engine_bridge import engine_status
-from services.orchestrator.models import ConnectionRequest, ContinueDemoRunRequest, ContinueRunRequest, DemoRunRequest, RunRequest
-from services.orchestrator.providers import PROVIDERS, ProviderError, list_models
-from services.orchestrator.run import ContinuationError, continue_run, execute_run
+from confident_answers.engine_bridge import engine_status
+from confident_answers.models import ConnectionRequest, ContinueDemoRunRequest, ContinueRunRequest, DemoRunRequest, RunRequest, RerunReviewsRequest
+from confident_answers.providers import PROVIDERS, ProviderError, list_models
+from confident_answers.run import ContinuationError, continue_run, execute_run, rerun_reviews
+from pydantic import ValidationError
 
 app = FastAPI(title="Confident answers", version="1.0")
 
@@ -87,3 +88,19 @@ async def resume_demo_run(token: str, request: ContinueDemoRunRequest):
         raise HTTPException(status_code=400, detail=str(error)) from None
     except (ValueError, ImportError):
         raise HTTPException(status_code=503, detail="The decision engine could not evaluate this demo run") from None
+
+
+@app.post("/api/runs/{token}/reviews")
+async def restart_reviews(token: str, request: RerunReviewsRequest):
+    if not engine_status()["available"]:
+        raise HTTPException(status_code=503, detail="The choice-voting engine is not installed")
+    try:
+        return await rerun_reviews(token, request)
+    except ContinuationError as error:
+        raise HTTPException(status_code=410, detail=str(error)) from None
+    except ProviderError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    except ValidationError:
+        raise HTTPException(status_code=422, detail="Invalid reviewer configuration; keep the designated leader when using leader-driven governance") from None
+    except (ValueError, ImportError):
+        raise HTTPException(status_code=503, detail="The decision engine could not evaluate this run") from None

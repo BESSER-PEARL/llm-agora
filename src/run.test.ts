@@ -7,9 +7,17 @@ describe('run configuration', () => {
   it('preserves existing assignments when the agent count changes', () => {
     const agents = resizeAgents([], 2, 'solution', models)
     agents[0].modelId = models[1].id
-    const resized = resizeAgents(agents, 5, 'solution', models)
+    const resized = resizeAgents(agents, 9, 'solution', models)
     expect(resized.slice(0, 2)).toEqual(agents)
-    expect(new Set(resized.map((agent) => agent.id)).size).toBe(5)
+    expect(new Set(resized.map((agent) => agent.id)).size).toBe(9)
+  })
+  it('builds nine solutions and reviewers with the ninth reviewer as leader', () => {
+    const config = buildConfig('Question', '', resizeAgents([], 9, 'solution', models),
+      resizeAgents([], 9, 'reviewer', models), models, { strategy: 'leader_driven', leaderId: 'reviewer_9' })
+    expect(config.solutions).toHaveLength(9)
+    expect(config.reviewers).toHaveLength(9)
+    expect(config.solutions[8].id).toBe('solution_9')
+    expect(config.leaderId).toBe('reviewer_9')
   })
   it('sends the selected provider/model and excludes connection credentials', () => {
     const config = buildConfig(' Question ', '', resizeAgents([], 2, 'solution', models),

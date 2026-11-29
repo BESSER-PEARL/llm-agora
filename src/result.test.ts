@@ -38,8 +38,15 @@ describe('outcome explanations', () => {
     const description = describeOutcome(result)
     expect(description.explanation).toContain('Reviewer 2, the designated leader, has no validated review')
     expect(description.explanation).toContain('Advisory reviews cannot select an answer')
-    expect(description.explanation).toContain('remains pending; this run will collect no further reviews')
+    expect(description.explanation).toContain('remains pending. This run will collect no further reviews')
     expect(description.explanation).not.toContain('abstain')
+  })
+
+  it('offers saved-answer recovery instead of saying reviews cannot continue', () => {
+    const result = { ...fixture('missing'), reviewRecovery: { token: 'saved-answers' } }
+    const description = describeOutcome(result)
+    expect(description.explanation).toContain('reconfigure reviewers and rerun reviews using the saved answers')
+    expect(description.explanation).not.toContain('no further reviews')
   })
 
   it('treats a pending engine decision as incomplete even with an unfamiliar run status', () => {

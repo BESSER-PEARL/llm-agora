@@ -65,10 +65,13 @@ def test_demo_reproduces_the_authored_outcome_with_the_real_engine(monkeypatch, 
         assert actual["decision"] is None
         assert evaluations == []
     else:
-        assert len(evaluations) == 1
+        assert len(evaluations) == (2 if actual["status"] == "incomplete" else 1)
         assert {key: actual["decision"][key] for key in expected["decision"]} == expected["decision"]
         assert actual["decision"] == evaluations[0].to_dict()
         assert actual["decision"]["ballot_id"] == actual["id"]
+        if actual["status"] == "incomplete":
+            assert actual["partialDecision"]["status"] == evaluations[1].status
+            assert evaluations[1].ballot_id == actual["id"] + "-partial"
     if actual["winner"]:
         assert actual["winner"]["text"] == SCENARIOS[scenario_id]["outputs"][expected["winnerId"]]["text"]
     assert actual["execution"] == {"mode": "demo", "scenarioId": scenario_id,

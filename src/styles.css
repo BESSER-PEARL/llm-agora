@@ -28,6 +28,12 @@ h1, h2, p { margin-top: 0; }
 .app-header { min-height: 96px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px 20px; border-bottom: 1px solid var(--border); }
 .brand { display: flex; align-items: center; gap: 23px; min-width: 0; }
 .brand-link { display: flex; flex: 0 0 auto; }
+.review-recovery { margin: 20px 0; padding: 20px; border: 1px solid var(--border); border-radius: 8px; }
+.review-recovery h3 { margin-top: 0; }
+.partial-decision { margin: 20px 0; padding: 20px; border: 1px solid var(--border); border-radius: 8px; }
+.partial-decision h3 { margin-top: 0; }
+.review-recovery fieldset { border: 0; padding: 12px 0 0; margin: 0; }
+.review-recovery .primary-button { margin-top: 16px; }
 .brand-logo { width: 128px; height: 34px; object-fit: contain; flex: 0 0 auto; filter: brightness(0); }
 :root[data-theme='dark'] .brand-logo { filter: brightness(0) invert(1); }
 h1 { font-size: 20px; line-height: 1.4; font-weight: 600; margin: 0; padding-left: 23px; border-left: 1px solid var(--border); }
