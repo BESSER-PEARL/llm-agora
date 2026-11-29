@@ -8,7 +8,7 @@ from services.orchestrator.models import ConnectionRequest, ContinueDemoRunReque
 from services.orchestrator.providers import PROVIDERS, ProviderError, list_models
 from services.orchestrator.run import ContinuationError, continue_run, execute_run
 
-app = FastAPI(title="Governed answers", version="1.0")
+app = FastAPI(title="Confident answers", version="1.0")
 
 @app.middleware("http")
 async def prevent_api_caching(request: Request, call_next):

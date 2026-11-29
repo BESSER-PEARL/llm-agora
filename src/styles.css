@@ -27,6 +27,7 @@ h1, h2, p { margin-top: 0; }
 .app { max-width: 1000px; margin: auto; padding: 0 32px 60px; }
 .app-header { min-height: 96px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px 20px; border-bottom: 1px solid var(--border); }
 .brand { display: flex; align-items: center; gap: 23px; min-width: 0; }
+.brand-link { display: flex; flex: 0 0 auto; }
 .brand-logo { width: 128px; height: 34px; object-fit: contain; flex: 0 0 auto; filter: brightness(0); }
 :root[data-theme='dark'] .brand-logo { filter: brightness(0) invert(1); }
 h1 { font-size: 20px; line-height: 1.4; font-weight: 600; margin: 0; padding-left: 23px; border-left: 1px solid var(--border); }

@@ -1,4 +1,4 @@
-export type Provider = 'openai' | 'anthropic' | 'ollama' | 'litellm'
+export type Provider = 'openai' | 'anthropic' | 'ollama' | 'litellm' | 'commandcode'
 export type Model = { id: string; provider: Provider; model: string; name: string }
 export type Agent = { id: string; modelId: string }
 export type AgentConfig = { id: string; provider: Provider; model: string }

@@ -153,7 +153,7 @@ function App() {
       setReviewers(fill)
       setKey('')
       setConnectionStatus(catalogConnection
-        ? `${connection?.name} configured. ${data.models.length} catalog models loaded. Key and model access are checked when you run. Choose Done to assign models or add another provider.`
+        ? `${connection?.name} connected. API key validated; ${data.models.length} catalog models loaded. Individual model access and credits are checked when you run. Choose Done to assign models or add another provider.`
         : `${connection?.name} connected. ${data.models.length} models available. Add another provider or choose Done to assign models.`)
       setProvider(providers.find(item => !nextModels.some(model => model.provider === item.id))?.id ?? provider)
       changed()
@@ -239,7 +239,7 @@ function App() {
   </article>
 
   return <div className="app">
-    <header className="app-header"><div className="brand"><img className="brand-logo" src="/besser-logo.png" alt="BESSER" width="128" height="34" /><h1>Governed answers</h1></div>
+    <header className="app-header"><div className="brand"><a className="brand-link" href="https://besser-pearl.org/" aria-label="BESSER website"><img className="brand-logo" src="/besser-logo.png" alt="BESSER" width="128" height="34" /></a><h1>Confident answers</h1></div>
       <div className="header-actions">{page === 'setup' && <button className="plain-button" type="button" disabled={busy} onClick={openConnections}>
         <KeyRound size={17} /> Connections <span className="connection-count">{new Set(models.map((model) => model.provider)).size}</span>
       </button>}<button className="icon-button theme-toggle" type="button" aria-label="Dark mode" aria-pressed={theme === 'dark'}
@@ -356,22 +356,21 @@ function App() {
       <p id="connections-help" className="connection-help">{offline
         ? <>API-key entry is hidden in offline demo mode. <a href={window.location.pathname}>Exit demo to connect providers</a>.</>
         : 'Configure providers one at a time, then assign their models to any solution or reviewer agent. Keys stay in memory for this page and are cleared on refresh.'}</p>
-      {!offline && <p className="policy-help" id="key-privacy">During a run, this website sends the required keys to its server, then to the matching providers. Only enter keys if you trust the site operator. Disconnect or refresh to clear them from this page.</p>}
+      {!offline && <p className="policy-help" id="key-privacy">During connection setup and runs, this website sends the required keys to its server, then to the matching providers. Only enter keys if you trust the site operator. Disconnect or refresh to clear them from this page.</p>}
       {connectedProviders.map((item) =>
         <div className="connected-row" key={item.id}><span><Check size={15} /> {item.name} · {models.filter(model => model.provider === item.id).length} {!offline && hasModelCatalog(item.id) ? 'catalog models' : 'models'}</span>
           <button type="button" className="icon-button" title={`Disconnect ${item.name}`} aria-label={`Disconnect ${item.name}`} disabled={connecting} onClick={() => disconnect(item.id)}><X size={16} /></button></div>)}
       <p className="connection-status" role="status" aria-atomic="true">{connectionStatus}</p>
       <form onSubmit={connect}><label htmlFor="provider">Provider</label><select id="provider" disabled={connecting} value={provider} onChange={(event) => { setProvider(event.target.value as Provider); setKey(''); setConnectionError('') }}>
-        {providers.map((item) => <option key={item.id} value={item.id}>{item.name}{connectedProviders.some(connected => connected.id === item.id) ? !offline && hasModelCatalog(item.id) ? ' · Configured' : ' · Connected' : ''}</option>)}</select>
+        {providers.map((item) => <option key={item.id} value={item.id}>{item.name}{connectedProviders.some(connected => connected.id === item.id) ? ' · Connected' : ''}</option>)}</select>
         {offline ? <p className="policy-help">Demo connection: loads local model fixtures. No API key required.</p> : <>
           <label htmlFor="provider-key">API key {connection?.keyRequired ? '' : '(optional)'}</label>
+          {connection?.keyRequired && <p className="policy-help">Your API key is validated before this connection is added. This check does not generate a response. Individual model access and credits are checked when you run.</p>}
           <input ref={keyField} id="provider-key" type="password" autoComplete="off" spellCheck={false} aria-invalid={!!connectionError} aria-describedby={['key-privacy', connectionError ? 'connection-error' : ''].filter(Boolean).join(' ')} disabled={connecting} value={key} onChange={(event) => setKey(event.target.value)} />
-          {connectedProviders.some(item => item.id === provider) && <p className="policy-help">{catalogConnection
-            ? 'Enter a key to replace the configured key. It will be checked when you run.'
-            : 'Enter a key to update this connection. The current connection stays active if the update fails.'}</p>}
+          {connectedProviders.some(item => item.id === provider) && <p className="policy-help">Enter a key to update this connection. The current connection stays active if the update fails.</p>}
         </>}
         {connectionError && <p id="connection-error" className="error-text" role="alert">{connectionError}</p>}
-        <button type="submit" className="primary-button" disabled={connecting}>{connecting && <LoaderCircle className="spin" size={16} />}{connecting ? 'Connecting' : offline ? 'Load models' : catalogConnection ? connectedProviders.some(item => item.id === provider) ? 'Update key' : `Configure ${connection?.name}` : connectedProviders.some(item => item.id === provider) ? 'Update connection' : 'Connect provider'}</button>
+        <button type="submit" className="primary-button" disabled={connecting}>{connecting && <LoaderCircle className="spin" size={16} />}{connecting ? 'Connecting' : offline ? 'Load models' : connectedProviders.some(item => item.id === provider) ? 'Update connection' : 'Connect provider'}</button>
       </form>
       <div className="connection-actions"><button type="button" className="plain-button" disabled={connecting} onClick={() => { setKey(''); dialog.current?.close() }}>Done</button></div>
     </dialog>

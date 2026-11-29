@@ -8,6 +8,7 @@ import httpx
 PROVIDERS = {
     "openai": {"name": "OpenAI", "url": "https://api.openai.com", "keyRequired": True},
     "anthropic": {"name": "Anthropic", "url": "https://api.anthropic.com", "keyRequired": True},
+    "commandcode": {"name": "Command Code", "url": "https://api.commandcode.ai/provider", "keyRequired": True},
     "ollama": {"name": "Ollama (local)", "url": os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/"), "keyRequired": False},
     "litellm": {"name": "LiteLLM", "url": os.getenv("LITELLM_BASE_URL", "http://127.0.0.1:4000").rstrip("/"), "keyRequired": False},
 }
@@ -121,10 +122,10 @@ def _http_error(provider: str, response: httpx.Response) -> str:
     return f"{PROVIDERS[provider]['name']} (HTTP {status}): {reason}"
 
 
-async def _request(client: httpx.AsyncClient, provider: str, path: str, key: str, payload=None):
+async def _request(client: httpx.AsyncClient, provider: str, path: str, key: str, payload=None, *, base_url=None):
     try:
         response = await client.request("GET" if payload is None else "POST",
-            PROVIDERS[provider]["url"] + path, headers=_headers(provider, key), json=payload)
+            (base_url or PROVIDERS[provider]["url"]) + path, headers=_headers(provider, key), json=payload)
         response.raise_for_status()
         data = response.json()
         if not isinstance(data, dict):
@@ -141,17 +142,48 @@ async def _request(client: httpx.AsyncClient, provider: str, path: str, key: str
     except ValueError:
         raise ProviderError(f"{PROVIDERS[provider]['name']}: Provider returned an invalid response; try again later.") from None
 
+def _commandcode_endpoint(entry: dict) -> str | None:
+    """Only route to supported text endpoints on the fixed provider host."""
+    endpoints = entry.get("supported_endpoints", [])
+    if not isinstance(endpoints, list):
+        return None
+    for route in ("/v1/chat/completions", "/v1/messages"):
+        if route in endpoints or route.removeprefix("/v1") in endpoints:
+            return route
+    return None
+
+
+async def _commandcode_models(client: httpx.AsyncClient, key: str) -> list[dict]:
+    data = await _request(client, "commandcode", "/v1/models", key)
+    entries = data.get("data")
+    if not isinstance(entries, list):
+        raise ProviderError("Command Code returned an invalid model list")
+    return [entry for entry in entries if isinstance(entry, dict) and _commandcode_endpoint(entry)]
+
+
 async def list_models(provider: str, key: str) -> list[dict]:
     catalog = {"openai": OPENAI_CATALOG, "anthropic": ANTHROPIC_CATALOG}.get(provider)
     if catalog:
-        # Compatibility for direct API clients; the website reads this same
-        # catalog locally and sends no key/discovery request during setup.
         validate_credentials(provider, key)
+        # Authenticate without generation before exposing the curated catalog.
+        async with httpx.AsyncClient(timeout=15, trust_env=False) as client:
+            data = await _request(client, provider, "/v1/models", key)
+        if not isinstance(data.get("data"), list):
+            raise ProviderError(f"{PROVIDERS[provider]['name']}: Provider returned an invalid model list")
         return [{"id": f"{provider}:{model['id']}", "provider": provider, "model": model["id"], "name": model["name"]}
                 for model in catalog["models"]]
     async with httpx.AsyncClient(timeout=15, trust_env=False) as client:
-        data = await _request(client, provider, "/api/tags" if provider == "ollama" else "/v1/models", key)
-    entries = data.get("models", []) if provider == "ollama" else data.get("data", [])
+        if provider == "commandcode":
+            # Same non-generating key check as the official command-code CLI
+            # (validateCommandApiKey, v1.93.5). The model catalog is public.
+            identity = await _request(client, provider, "/alpha/whoami", key,
+                                      base_url="https://api.commandcode.ai")
+            if identity.get("success") is False:
+                raise ProviderError("Command Code: Authentication failed; check the API key.")
+            entries = await _commandcode_models(client, key)
+        else:
+            data = await _request(client, provider, "/api/tags" if provider == "ollama" else "/v1/models", key)
+            entries = data.get("models", []) if provider == "ollama" else data.get("data", [])
     if not isinstance(entries, list):
         raise ProviderError("The provider returned an invalid model list")
     models = []
@@ -161,7 +193,7 @@ async def list_models(provider: str, key: str) -> list[dict]:
         model_id = entry.get("name") if provider == "ollama" else entry.get("id")
         if not isinstance(model_id, str) or len(model_id) > 150 or not re.fullmatch(r"[A-Za-z0-9_.:/-]+", model_id):
             continue
-        display_name = entry.get("display_name")
+        display_name = entry.get("name") if provider == "commandcode" else entry.get("display_name")
         models.append({"id": f"{provider}:{model_id}", "provider": provider,
                        "model": model_id, "name": display_name if isinstance(display_name, str) and display_name else model_id})
     return sorted(models, key=lambda model: model["name"])
@@ -175,6 +207,12 @@ def _parts(parts, kind: str) -> str:
 async def complete(client: httpx.AsyncClient, provider: str, model: str, key: str,
                    prompt: str, instructions: str, *, reviewer: bool = False) -> str:
     limit = 1000 if reviewer else 2400
+    endpoint = None
+    if provider == "commandcode":
+        entries = await _commandcode_models(client, key)
+        endpoint = next((_commandcode_endpoint(entry) for entry in entries if entry.get("id") == model), None)
+        if endpoint is None:
+            raise ProviderError("Command Code model is unavailable or has no supported text endpoint; reconnect and choose another model")
     if provider == "openai":
         payload = {"model": model, "input": prompt, "instructions": instructions,
                    "max_output_tokens": limit, "store": False}
@@ -208,10 +246,10 @@ async def complete(client: httpx.AsyncClient, provider: str, model: str, key: st
                 raise ProviderRefusal("OpenAI refused the request")
         text = "\n".join(_parts(item.get("content", []), "output_text")
                          for item in output if isinstance(item, dict))
-    elif provider == "anthropic":
+    elif provider == "anthropic" or endpoint == "/v1/messages":
         payload = {"model": model, "max_tokens": limit, "system": instructions,
                    "messages": [{"role": "user", "content": prompt}]}
-        profile = ANTHROPIC_MODEL_PROFILES.get(model)
+        profile = ANTHROPIC_MODEL_PROFILES.get(model) if provider == "anthropic" else None
         if profile:
             # Thinking shares the output budget. Some recent models cannot
             # disable it; Haiku 4.5 does not support adaptive thinking/effort.
@@ -224,11 +262,11 @@ async def complete(client: httpx.AsyncClient, provider: str, model: str, key: st
                 payload["output_config"] = output_config
         data = await _request(client, provider, "/v1/messages", key, payload)
         if data.get("stop_reason") == "refusal":
-            raise ProviderRefusal("Anthropic refused the request")
+            raise ProviderRefusal(f"{PROVIDERS[provider]['name']} refused the request")
         if data.get("stop_reason") == "max_tokens":
-            raise ProviderError("Anthropic reached its output limit before finishing; choose another model or shorten the prompt")
+            raise ProviderError(f"{PROVIDERS[provider]['name']} reached its output limit before finishing; choose another model or shorten the prompt")
         if data.get("stop_reason") not in ("end_turn", "stop_sequence"):
-            raise ProviderError("Anthropic returned an incomplete response")
+            raise ProviderError(f"{PROVIDERS[provider]['name']} returned an incomplete response")
         text = _parts(data.get("content", []), "text")
     elif provider == "ollama":
         data = await _request(client, provider, "/api/chat", key,
@@ -244,10 +282,10 @@ async def complete(client: httpx.AsyncClient, provider: str, model: str, key: st
              "messages": [{"role": "system", "content": instructions}, {"role": "user", "content": prompt}]})
         choices = data.get("choices", [])
         if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict) or choices[0].get("finish_reason") != "stop":
-            raise ProviderError("LiteLLM returned an incomplete response")
+            raise ProviderError(f"{PROVIDERS[provider]['name']} returned an incomplete response")
         message = choices[0].get("message")
         if isinstance(message, dict) and message.get("refusal"):
-            raise ProviderRefusal("LiteLLM refused the request")
+            raise ProviderRefusal(f"{PROVIDERS[provider]['name']} refused the request")
         text = message.get("content", "") if isinstance(message, dict) else ""
     if not isinstance(text, str) or not text.strip() or len(text) > 30000:
         raise ProviderError("The model returned an empty or oversized answer")

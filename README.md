@@ -1,6 +1,6 @@
-# Governed answers
+# Confident answers
 
-Governed Answers is a local demonstrator for exploring how governance policies select among answers written by LLM agents. 
+Confident Answers is a local demonstrator for exploring how governance policies select among answers written by LLM agents.
 Solution agents answer the same prompt independently, and reviewers choose a candidate or abstain. 
 The app translates the policy settings into [Governance DSL](https://github.com/BESSER-PEARL/governanceDSL), and the [Governance Decision Engine](https://github.com/BESSER-PEARL/GovernanceDecisionEngine) evaluates the ballot. 
 You can inspect the candidate answers, the reviewers’ choices, and the decision. 
@@ -57,11 +57,14 @@ Presets supply artificial answers and reviews; the real governance engine calcul
 
 | Provider | Setup |
 | --- | --- |
-| OpenAI / Anthropic | Enter an API key. Models come from bundled catalogs; key validity and model access are checked when running. |
+| OpenAI / Anthropic | The key is validated with the provider's authenticated model-list endpoint before adding the connection. Models come from bundled catalogs; individual model access and credits are checked when running. |
+| Command Code | Enter a Command Code API key from Studio. The key is validated before adding the connection, using the same non-generating identity check as the official CLI. Models are then loaded from the public catalog. Individual model access and credits are checked when running. |
 | Ollama | Start a local service at `http://127.0.0.1:11434`; models are discovered from it. |
 | LiteLLM | Start an OpenAI-compatible proxy at `http://127.0.0.1:4000`; models are discovered from it. |
 
 Set `OLLAMA_BASE_URL` or `LITELLM_BASE_URL` before starting the API to change those addresses. Hosted model calls, including approved retries, can incur provider charges.
+
+Command Code connects to `https://api.commandcode.ai/provider/v1` using Bearer authentication. Create a key in [Command Code Studio](https://commandcode.ai/docs/provider), then select **Command Code** in **Connections**, enter the key, and click **Connect provider**. The app uses each model's advertised Chat Completions or Messages endpoint for both solution agents and reviewers. Decision-only models are excluded. Reviewers use locally validated JSON instructions rather than assuming structured-output support. API usage requires eligible plan allowance or credits; see the [Provider API documentation](https://commandcode.ai/docs/provider).
 
 API keys stay in browser memory until a request needs them, pass through the backend to the matching provider, and are not saved in browser storage, run results, continuation state, or application logs. Refreshing disconnects providers. Provider and proxy logging policies apply to requests sent to them.
 

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApiClient } from './api'
 import { defaultOfflineScenario, offlineScenarios } from './offline'
 import type { RunResult } from './run'
-import { catalogModels } from './modelCatalog'
+import { catalogModels, hasModelCatalog } from './modelCatalog'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -23,8 +23,26 @@ function mockResponse(reply: unknown) {
 }
 
 describe('provider connections', () => {
-  it.each([['openai', 10], ['anthropic', 12]] as const)('loads the %s catalog locally without sending its key or any discovery request', async (provider, count) => {
-    const fetch = mockResponse({ models: [] })
+  it('requires server validation for Command Code setup', () => {
+    expect(hasModelCatalog('commandcode')).toBe(false)
+    expect(catalogModels('commandcode')).toBeNull()
+  })
+
+  it.each(['openai', 'anthropic', 'commandcode'] as const)('rejects %s setup when server authentication fails', async provider => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, json: async () => ({ detail: 'Command Code (HTTP 401): Authentication failed; check the API key.' }) }))
+    await expect(createApiClient(false).models(provider, 'artificial-invalid-key')).rejects.toThrow('Authentication failed')
+  })
+
+  it('forwards the saved Command Code key for assigned agents', async () => {
+    const fetch = mockResponse({})
+    const config = pendingRun().config
+    config.solutions = config.solutions.map(agent => ({ ...agent, provider: 'commandcode', model: 'claude-test' }))
+    config.reviewers = [{ id: 'reviewer_1', provider: 'commandcode', model: 'claude-test' }]
+    await createApiClient(false).run(config, { commandcode: 'artificial-command-key', openai: 'unused-key' })
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ config, credentials: { commandcode: 'artificial-command-key' } })
+  })
+  it.each([['openai', 10], ['anthropic', 12]] as const)('loads the %s catalog only through server validation', async (provider, count) => {
+    const fetch = mockResponse({ models: catalogModels(provider) })
     const api = createApiClient(false)
     const result = await api.models(provider, 'artificial-key')
     expect(result.models).toEqual(catalogModels(provider))
@@ -32,19 +50,20 @@ describe('provider connections', () => {
     expect(result.models.every(model => model.provider === provider)).toBe(true)
     expect(JSON.stringify(result)).not.toContain('artificial-key')
     expect(result.models.some(model => model.model === 'gpt-4')).toBe(false)
-    expect(fetch).not.toHaveBeenCalled()
-    result.models[0].name = 'Modified caller copy'
-    expect((await api.models(provider, 'replacement')).models[0].name).not.toBe('Modified caller copy')
-    expect(fetch).not.toHaveBeenCalled()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ provider, key: 'artificial-key' })
+    await api.models(provider, 'replacement')
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ provider, key: 'replacement' })
   })
 
-  it.each([['openai', 'OpenAI'], ['anthropic', 'Anthropic']] as const)('rejects blank %s keys without a request', async (provider, name) => {
+  it.each([['openai', 'OpenAI'], ['anthropic', 'Anthropic'], ['commandcode', 'Command Code']] as const)('rejects blank %s keys without a request', async (provider, name) => {
     const fetch = mockResponse({})
     await expect(createApiClient(false).models(provider, '   ')).rejects.toThrow(`Enter an API key for ${name}.`)
     expect(fetch).not.toHaveBeenCalled()
   })
 
-  it.each(['ollama', 'litellm'] as const)('retains %s discovery using its entered key', async provider => {
+  it.each(['ollama', 'litellm', 'commandcode'] as const)('retains %s discovery using its entered key', async provider => {
     const fetch = mockResponse({ models: [] })
     await createApiClient(false).models(provider, 'artificial-provider-key')
     expect(fetch.mock.calls.map(call => [call[0], JSON.parse(call[1].body)])).toEqual([
@@ -52,7 +71,7 @@ describe('provider connections', () => {
     ])
   })
 
-  it.each(['openai', 'anthropic'] as const)('keeps offline %s discovery on demo fixtures without the live catalog', async provider => {
+  it.each(['openai', 'anthropic', 'commandcode'] as const)('keeps offline %s discovery on demo fixtures without the live catalog', async provider => {
     const fetch = mockResponse({})
     const result = await createApiClient(true).models(provider, '')
     expect(result.models.every(model => model.model.startsWith('demo-'))).toBe(true)

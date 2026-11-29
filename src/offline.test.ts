@@ -119,13 +119,14 @@ describe('engine-backed demo transport', () => {
     expect(fetch.mock.calls.map(call => call[0])).toEqual(['/api/demo/runs', '/api/demo/runs'])
   })
 
-  it('keeps live health and run transport while OpenAI setup stays local', async () => {
+  it('uses the live API for health, key validation, and runs', async () => {
     const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ sentinel: 'live' }) })
     vi.stubGlobal('fetch', fetch)
     const api = createApiClient(false)
     await api.health(); await api.models('openai', 'test-key'); await api.run(defaultOfflineScenario.config, { openai: 'test-key' })
-    expect(fetch.mock.calls.map(call => call[0])).toEqual(['/api/health', '/api/runs'])
-    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ config: defaultOfflineScenario.config, credentials: { openai: 'test-key' } })
+    expect(fetch.mock.calls.map(call => call[0])).toEqual(['/api/health', '/api/models', '/api/runs'])
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ provider: 'openai', key: 'test-key' })
+    expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({ config: defaultOfflineScenario.config, credentials: { openai: 'test-key' } })
     fetch.mockResolvedValueOnce({ ok: false, json: async () => ({ detail: 'Provider unavailable' }) })
     await expect(api.health()).rejects.toThrow('Provider unavailable')
   })

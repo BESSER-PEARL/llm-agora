@@ -2,7 +2,7 @@
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
-Provider = Literal["openai", "anthropic", "ollama", "litellm"]
+Provider = Literal["openai", "anthropic", "ollama", "litellm", "commandcode"]
 DEFAULT_CRITERIA = "Choose the answer that best addresses the question. Assess accuracy, feasibility, relevant detail, and uncertainty. Explain your choice. Do not claim that URLs or facts were verified unless verification evidence is supplied."
 
 class AgentConfig(BaseModel):
