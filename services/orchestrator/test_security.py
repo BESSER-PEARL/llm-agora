@@ -10,25 +10,24 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from services.orchestrator import providers, run, security, server
+from confident_answers import store
+from services.orchestrator import providers, security, server
 from services.orchestrator.demo import SCENARIOS
 from services.orchestrator.security import Settings
 
 ORIGIN = "https://governed.example"
 SENTINEL = "artificial-secret-DO-NOT-LOG"
+continuations = server.app.state.security.continuations
 
 
 @pytest.fixture(autouse=True)
 def hosted_and_no_network(monkeypatch):
     server.app.state.security.settings = Settings(hosted=True, origin=ORIGIN, allow_local_providers=False)
-    run._continuations.clear()
     original_send = httpx.AsyncClient.send
     async def guarded_send(client, *args, **kwargs):
         assert isinstance(client._transport, (httpx.ASGITransport, httpx.MockTransport)), "External HTTP forbidden"
         return await original_send(client, *args, **kwargs)
     monkeypatch.setattr(httpx.AsyncClient, "send", guarded_send)
-    yield
-    run._continuations.clear()
 
 
 def browser(address="203.0.113.10"):
@@ -86,7 +85,7 @@ def test_cookie_identity_csrf_and_unknown_cookie_are_server_owned():
 def test_write_origin_fetch_metadata_and_csrf_are_required(headers):
     client = browser()
     assert_safe(client.post("/api/demo/runs", json=demo_payload(), headers=headers), 403)
-    assert not run._continuations
+    assert not continuations._items
 
 
 def test_bootstrap_requires_same_origin_and_writes_require_live_session():
@@ -105,7 +104,7 @@ def test_two_sessions_cannot_read_retry_or_consume_each_others_demo_continuation
     path = f"/api/demo/runs/{token}/continue"
     for retry in (True, False):
         assert_safe(b.post(path, json={"retry": retry}), 410)
-    assert token in run._continuations
+    assert token in continuations._items
     result = a.post(path, json={"retry": True})
     assert_safe(result, 200)
     assert result.json()["winner"]["id"] == "solution_2"
@@ -127,7 +126,7 @@ def test_live_selective_retry_stays_owned_and_keeps_keys_out_of_state(monkeypatc
     assert_safe(initial, 200)
     token = initial.json()["continuation"]["token"]
     path = f"/api/runs/{token}/continue"
-    assert SENTINEL not in repr(run._continuations)
+    assert SENTINEL not in repr(continuations._items)
     assert_safe(b.post(path, json={"retry": True, "credentials": {"openai": SENTINEL}}), 410)
     assert len(calls) == 4
     assert_safe(a.post(path, json={"retry": True}), 400)
@@ -137,26 +136,73 @@ def test_live_selective_retry_stays_owned_and_keeps_keys_out_of_state(monkeypatc
     assert calls[4:] == [("openai", True, True)]
 
 
+def test_hosted_review_recovery_keeps_partial_decision_and_reuses_answers(monkeypatch):
+    calls = []
+
+    async def list_models(provider, key):
+        assert (provider, key) == ("commandcode", SENTINEL)
+        return [{"id": "commandcode:replacement", "provider": provider, "model": "replacement", "name": "Replacement"}]
+
+    async def complete(client, provider, model, key, prompt, instructions, *, reviewer=False):
+        calls.append((provider, reviewer))
+        if not reviewer:
+            return f"Saved answer from {model}"
+        if provider == "openai":
+            raise providers.ProviderError("Reviewer unavailable")
+        if provider == "commandcode":
+            assert key == SENTINEL
+        return '{"candidateId":"solution_2","rationale":"Best fit"}'
+
+    monkeypatch.setattr(server, "list_models", list_models)
+    monkeypatch.setattr(providers, "complete", complete)
+    a, b = browser(), browser("203.0.113.11")
+    connection = a.post("/api/models", json={"provider": "commandcode", "key": SENTINEL})
+    assert_safe(connection, 200)
+    model = connection.json()["models"][0]["model"]
+    first = a.post("/api/runs", json=live_payload())
+    assert_safe(first, 200)
+    initial = first.json()
+    assert initial["status"] == "incomplete" and initial["winner"] is None
+    assert initial["partialDecision"]["winner"]["id"] == "solution_2"
+
+    path = f"/api/runs/{initial['reviewRecovery']['token']}/reviews"
+    reviewer = {"id": "reviewer_1", "provider": "commandcode", "model": model}
+    replacement = {"reviewers": [reviewer], "credentials": {"commandcode": SENTINEL}}
+    assert_safe(b.post(path, json=replacement), 410)
+    assert_safe(a.post(path, json={"reviewers": [{**reviewer, "provider": "ollama"}]}), 403)
+    assert len(calls) == 4
+
+    recovered = a.post(path, json=replacement)
+    assert_safe(recovered, 200)
+    result = recovered.json()
+    assert result["solutions"] == initial["solutions"]
+    assert result["status"] == "selected" and result["reviewRound"] == 2
+    assert result["winner"]["id"] == "solution_2"
+    assert calls[4:] == [("commandcode", True)]
+    assert_safe(a.post(path, json=replacement), 410)
+
+
 def test_pending_capacity_never_evicts_another_owner(monkeypatch):
-    monkeypatch.setattr(run, "MAX_CONTINUATIONS", 2)
-    monkeypatch.setattr(run, "MAX_OWNER_CONTINUATIONS", 1)
+    monkeypatch.setattr(continuations, "capacity", 2)
+    monkeypatch.setattr(continuations, "owner_capacity", 1)
     a, b, c = browser(), browser("203.0.113.11"), browser("203.0.113.12")
     first = a.post("/api/demo/runs", json=demo_payload()).json()["continuation"]["token"]
     other = b.post("/api/demo/runs", json=demo_payload()).json()["continuation"]["token"]
     assert_safe(c.post("/api/demo/runs", json=demo_payload()), 503)
     replacement = a.post("/api/demo/runs", json=demo_payload()).json()["continuation"]["token"]
-    assert first not in run._continuations and other in run._continuations and replacement in run._continuations
+    assert set(continuations._items) == {other, replacement}
+    assert first not in continuations._items
     assert b.post(f"/api/demo/runs/{other}/continue", json={"retry": True}).status_code == 200
 
 
 def test_cleanup_purges_expired_continuations_without_another_run(monkeypatch):
     client = browser()
     client.post("/api/demo/runs", json=demo_payload())
-    assert run._continuations
-    now = run.monotonic()
-    monkeypatch.setattr(run, "monotonic", lambda: now + run.CONTINUATION_TTL_SECONDS + 1)
+    assert continuations._items
+    now = store.monotonic()
+    monkeypatch.setattr(store, "monotonic", lambda: now + continuations.ttl_seconds + 1)
     server.app.state.security.cleanup()
-    assert not run._continuations
+    assert not continuations._items
 
 
 @pytest.mark.parametrize("expire", [False, True])
@@ -169,7 +215,7 @@ def test_ended_or_expired_sessions_cannot_continue_and_release_pending_data(monk
     else:
         assert client.delete("/api/session").status_code == 204
     assert_safe(client.post(f"/api/demo/runs/{token}/continue", json={"retry": True}), 401)
-    assert not run._continuations
+    assert not continuations._items
     replacement = browser()
     assert_safe(replacement.post(f"/api/demo/runs/{token}/continue", json={"retry": False}), 410)
 

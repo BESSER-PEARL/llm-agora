@@ -1,11 +1,11 @@
-import type { Model, Provider, RunConfig, RunResult } from './run'
+import type { AgentConfig, Model, Provider, RunConfig, RunResult } from './run'
 import { defaultOfflineScenario, matchesOfflineConfig, offlineDelayMs, offlineModels, type OfflineScenario } from './offline'
-import { catalogModels } from './modelCatalog'
 
 export type Connection = { id: Provider; name: string; keyRequired: boolean }
 export const initialProviders: Connection[] = [
   { id: 'openai', name: 'OpenAI', keyRequired: true },
   { id: 'anthropic', name: 'Anthropic', keyRequired: true },
+  { id: 'commandcode', name: 'Command Code', keyRequired: true },
   { id: 'ollama', name: 'Ollama (local)', keyRequired: false },
   { id: 'litellm', name: 'LiteLLM', keyRequired: false },
 ]
@@ -17,6 +17,7 @@ export type ApiClient = {
   run: (config: RunConfig, credentials: Partial<Record<Provider, string>>) => Promise<RunResult>
   continueRun: (pending: RunResult, retry: boolean, credentials: Partial<Record<Provider, string>>) => Promise<RunResult>
   endSession: () => Promise<void>
+  rerunReviews: (previous: RunResult, reviewers: AgentConfig[], credentials: Partial<Record<Provider, string>>) => Promise<RunResult>
 }
 function sessionEnded() {
   if (typeof window !== 'undefined') window.dispatchEvent(new Event('governed-session-ended'))
@@ -88,20 +89,24 @@ export function createApiClient(offline: boolean, getScenario: () => OfflineScen
       return request<RunResult>('/api/demo/runs', { scenarioId: scenario.id, config })
     },
     continueRun: (pending, retry, credentials) => continueRun(request, true, pending, retry, credentials),
+    rerunReviews: async () => { throw new Error('Reviewer reconfiguration is available for live runs only.') },
   }
   return {
     endSession,
     health: () => request<Health>('/api/health'),
     models: async (provider, key) => {
-      const models = catalogModels(provider)
-      if (models) {
-        if (!key.trim()) throw new Error(`Enter an API key for ${initialProviders.find(item => item.id === provider)!.name}.`)
-        return { models }
-      }
+      const connection = initialProviders.find(item => item.id === provider)!
+      if (connection.keyRequired && !key.trim()) throw new Error(`Enter an API key for ${connection.name}.`)
       return request<{ models: Model[] }>('/api/models', { provider, key })
     },
     run: (config, credentials) => request<RunResult>('/api/runs', { config, credentials: neededCredentials(
       [...config.solutions, ...config.reviewers].map(agent => agent.provider), credentials) }),
     continueRun: (pending, retry, credentials) => continueRun(request, false, pending, retry, credentials),
+    rerunReviews: (previous, reviewers, credentials) => {
+      if (!previous.reviewRecovery) return Promise.reject(new Error('Saved answers are not available for another review.'))
+      return request<RunResult>(`/api/runs/${encodeURIComponent(previous.reviewRecovery.token)}/reviews`, {
+        reviewers, credentials: neededCredentials(reviewers.map(agent => agent.provider), credentials),
+      })
+    },
   }
 }

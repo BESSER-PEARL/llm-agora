@@ -16,6 +16,21 @@ function fixture(id: keyof typeof expectedResults): RunResult {
 }
 
 describe('outcome explanations', () => {
+  it('names the majority winner in the headline while clearly labelling the decision partial', () => {
+    const result = fixture('missing')
+    result.config.strategy = 'majority'
+    result.partialDecision = { status: 'selected', reason: 'threshold_met', winner: result.solutions[1],
+      counts: { solution_1: 0, solution_2: 2 }, validVoteCount: 2,
+      missingReviewerIds: ['reviewer_3'], abstainedReviewerIds: [] }
+    result.reviewRecovery = { token: 'saved' }
+    const description = describeOutcome(result)
+    expect(description.title).toBe('Answer 2 wins — partial decision')
+    expect(description.label).toBe('Partial decision')
+    expect(description.explanation).toContain('2 of 2 valid choices')
+    expect(description.explanation).toContain('1 review is missing')
+    expect(description.explanation).toContain('Run reviews only')
+    expect(result.winner).toBeNull()
+  })
   it.each([
     ['generation-failed', 'Answer generation failed', 'Failed', 'Reviews and governance evaluation were not run.'],
     ['missing', 'Review incomplete', 'Incomplete', 'remains pending because eligible reviews are missing'],
@@ -38,8 +53,15 @@ describe('outcome explanations', () => {
     const description = describeOutcome(result)
     expect(description.explanation).toContain('Reviewer 2, the designated leader, has no validated review')
     expect(description.explanation).toContain('Advisory reviews cannot select an answer')
-    expect(description.explanation).toContain('remains pending; this run will collect no further reviews')
+    expect(description.explanation).toContain('remains pending. This run will collect no further reviews')
     expect(description.explanation).not.toContain('abstain')
+  })
+
+  it('offers saved-answer recovery instead of saying reviews cannot continue', () => {
+    const result = { ...fixture('missing'), reviewRecovery: { token: 'saved-answers' } }
+    const description = describeOutcome(result)
+    expect(description.explanation).toContain('reconfigure reviewers and rerun reviews using the saved answers')
+    expect(description.explanation).not.toContain('no further reviews')
   })
 
   it('treats a pending engine decision as incomplete even with an unfamiliar run status', () => {

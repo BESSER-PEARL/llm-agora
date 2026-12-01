@@ -11,20 +11,27 @@ import httpx
 import pytest
 from services.orchestrator.testing import SessionClient as TestClient
 
-from services.orchestrator import providers, run
+from confident_answers import store
+from services.orchestrator import providers
 from services.orchestrator.models import RunConfig
 from services.orchestrator.policy_compiler import compile_config
 from services.orchestrator.engine_bridge import open_ballot
 from services.orchestrator.server import app
 
 client = TestClient(app)
+continuations = app.state.security.continuations
 
 
-@pytest.fixture(autouse=True)
-def clear_continuations():
-    run._continuations.clear()
-    yield
-    run._continuations.clear()
+def test_http_run_accepts_more_agents_than_the_ui(monkeypatch):
+    fake_run(monkeypatch, [choice("solution_12")] * 13)
+    response = client.post("/api/runs", json=payload(solutions=12, reviewers=13))
+    assert response.status_code == 200
+    result = response.json()
+    assert result["status"] == "selected"
+    assert result["winner"]["id"] == "solution_12"
+    assert len(result["solutions"]) == 12
+    assert len(result["reviews"]) == 13
+
 
 def payload(solutions=3, reviewers=4):
     def agents(kind, count):
@@ -297,7 +304,7 @@ def test_invalid_completed_reviews_require_confirmation_after_the_whole_first_ro
     assert all(len(review["attempts"]) == 1 for review in initial["reviews"])
     assert evaluations == []
     final = decline_if_requested(initial)
-    assert len(evaluations) == 1
+    assert len(evaluations) == 2  # Authoritative pending ballot and separate partial preview.
     assert len(observed) == 5
     assert final["decision"]["missing_reviewer_ids"] == ["reviewer_1", "reviewer_3"]
     assert final["decision"]["abstained_reviewer_ids"] == []
@@ -325,9 +332,9 @@ def test_approved_retry_only_calls_invalid_reviewers_and_preserves_server_owned_
     initial = client.post("/api/runs", json=body).json()
     assert initial["continuation"]["reviewerIds"] == ["reviewer_2", "reviewer_4"]
     assert counts == {model: 1 for model in ["solution-1", "solution-2", *[f"reviewer-{i}" for i in range(1, 6)]]}
-    assert "sk-test-private" not in repr(run._continuations)
-    assert "secret-first-anthropic" not in repr(run._continuations)
-    assert invalid not in repr(run._continuations)
+    assert "sk-test-private" not in repr(continuations._items)
+    assert "secret-first-anthropic" not in repr(continuations._items)
+    assert invalid not in repr(continuations._items)
     response = client.post(f"/api/runs/{initial['continuation']['token']}/continue",
         json={"retry": True, "credentials": {"anthropic": "secret-retry-anthropic"}})
     assert response.status_code == 200, response.text
@@ -457,15 +464,15 @@ def test_continuation_is_mode_scoped_and_cannot_be_reused_after_declining(monkey
 def test_temporary_continuations_expire_and_have_a_bounded_capacity(monkeypatch):
     fake_run(monkeypatch, ["invalid"])
     now = [100.0]
-    monkeypatch.setattr(run, "monotonic", lambda: now[0])
-    monkeypatch.setattr(run, "MAX_CONTINUATIONS", 2)
-    monkeypatch.setattr(run, "MAX_OWNER_CONTINUATIONS", 2)
+    monkeypatch.setattr(store, "monotonic", lambda: now[0])
+    monkeypatch.setattr(continuations, "capacity", 2)
+    monkeypatch.setattr(continuations, "owner_capacity", 2)
     first = client.post("/api/runs", json=payload(2, 1)).json()["continuation"]["token"]
     second = client.post("/api/runs", json=payload(2, 1)).json()["continuation"]["token"]
     third = client.post("/api/runs", json=payload(2, 1)).json()["continuation"]["token"]
-    assert len(run._continuations) == 2
+    assert len(continuations._items) == 2
     assert client.post(f"/api/runs/{first}/continue", json={"retry": False}).status_code in (404, 410)
     assert client.post(f"/api/runs/{second}/continue", json={"retry": False}).status_code == 200
-    now[0] += run.CONTINUATION_TTL_SECONDS + 1
+    now[0] += continuations.ttl_seconds + 1
     assert client.post(f"/api/runs/{third}/continue", json={"retry": False}).status_code in (404, 410)
-    assert len(run._continuations) == 0
+    assert not continuations._items

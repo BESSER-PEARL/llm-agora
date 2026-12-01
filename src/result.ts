@@ -21,15 +21,24 @@ export function describeOutcome(result: RunResult): OutcomeDescription {
   if (result.status === 'selected' && result.winner) {
     return outcome('Selected answer', 'Selected', explainWinner(result))
   }
+  if (result.partialDecision?.winner) {
+    const partial = result.partialDecision
+    const winner = partial.winner!
+    return outcome(`${outputName(winner.id)} wins — partial decision`, 'Partial decision',
+      `${outputName(winner.id)} wins on the reviews received so far with ${partial.counts[winner.id]} of ${partial.validVoteCount} valid choices. This decision is partial because ${partial.missingReviewerIds.length} ${partial.missingReviewerIds.length === 1 ? 'review is' : 'reviews are'} missing.${result.reviewRecovery ? ' You can change reviewers and choose Run reviews only to reuse the saved answers.' : ''}`)
+  }
 
   const decision = result.decision
   const leaderId = result.config.strategy === 'leader_driven'
     ? decision?.eligible_reviewer_ids[0] ?? result.config.leaderId : undefined
   if (result.status === 'incomplete' || decision?.status === 'pending') {
     const missingLeader = leaderId && decision?.missing_reviewer_ids.includes(leaderId)
+    const nextStep = result.reviewRecovery
+      ? 'You can reconfigure reviewers and rerun reviews using the saved answers.'
+      : 'This run will collect no further reviews.'
     return outcome('Review incomplete', 'Incomplete', missingLeader
-      ? `${outputName(leaderId)}, the designated leader, has no validated review. Advisory reviews cannot select an answer. The Governance Decision Engine remains pending; this run will collect no further reviews.`
-      : 'The Governance Decision Engine remains pending because eligible reviews are missing. This run will collect no further reviews.')
+      ? `${outputName(leaderId)}, the designated leader, has no validated review. Advisory reviews cannot select an answer. The Governance Decision Engine remains pending. ${nextStep}`
+      : `The Governance Decision Engine remains pending because eligible reviews are missing. ${nextStep}`)
   }
   if (result.status === 'no_decision') {
     const reason = decision?.reason ?? result.reason

@@ -21,7 +21,7 @@ def _response_source(scenario, *, recovery=False):
     return complete
 
 
-async def execute_demo_run(request: DemoRunRequest, *, engine_version=None, owner=None) -> dict:
+async def execute_demo_run(request: DemoRunRequest, *, engine_version=None, store=None) -> dict:
     scenario = SCENARIOS.get(request.scenarioId)
     if scenario is None:
         raise DemoError("Unknown demo scenario")
@@ -31,14 +31,14 @@ async def execute_demo_run(request: DemoRunRequest, *, engine_version=None, owne
         raise DemoError(scenario["requestError"])
 
     return await execute_workflow(request.config, _response_source(scenario), mode="demo",
-        execution={"mode": "demo", "scenarioId": request.scenarioId, "engineVersion": engine_version}, owner=owner)
+        execution={"mode": "demo", "scenarioId": request.scenarioId, "engineVersion": engine_version}, store=store)
 
 
-async def continue_demo_run(token: str, request: ContinueDemoRunRequest, *, owner=None) -> dict:
-    state = take_continuation(token, "demo", owner=owner)
+async def continue_demo_run(token: str, request: ContinueDemoRunRequest, *, store=None) -> dict:
+    state = take_continuation(token, "demo", store=store)
     if not request.retry:
-        return await continue_workflow(state, retry=False)
+        return await continue_workflow(state, retry=False, store=store)
     scenario = SCENARIOS.get(state.execution["scenarioId"])
     if scenario is None:
         raise DemoError("Unknown demo scenario")
-    return await continue_workflow(state, _response_source(scenario, recovery=True), retry=True)
+    return await continue_workflow(state, _response_source(scenario, recovery=True), retry=True, store=store)

@@ -10,8 +10,10 @@ def fresh_security_state():
     state.sessions.clear()
     state.rates.clear()
     state.active.clear()
+    state.continuations.clear()
     yield
     state.sessions.clear()
     state.rates.clear()
     state.active.clear()
+    state.continuations.clear()
     state.settings = Settings()

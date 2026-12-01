@@ -1,9 +1,3 @@
 # Install from the repository root. The wheel contains the local choice-voting API.
 ./packages/besser_governance_engine-1.1.0.dev1-py3-none-any.whl
-governancedsl==0.1.2
-besser==7.0.0
-antlr4-python3-runtime==4.13.1
-pytest~=8.4.2
-fastapi==0.116.2
-httpx==0.28.1
-uvicorn>=0.30,<1
+-e .[server,test]

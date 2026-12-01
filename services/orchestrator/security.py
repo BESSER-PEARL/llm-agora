@@ -19,6 +19,8 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from confident_answers.store import ContinuationStore
+
 
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; "
        "img-src 'self'; font-src 'self'; connect-src 'self'; "
@@ -97,6 +99,18 @@ class Rejected(Exception):
         self.status, self.detail, self.retry = status, detail, retry
 
 
+class SessionContinuations:
+    def __init__(self, store, owner):
+        self.store = store
+        self.owner = owner
+
+    def save(self, state):
+        return self.store.save(state, owner=self.owner)
+
+    def load(self, token, mode, *, consume):
+        return self.store.load(token, mode, consume=consume, owner=self.owner)
+
+
 class SecurityState:
     def __init__(self, settings):
         self.settings = settings
@@ -104,14 +118,14 @@ class SecurityState:
         self.sessions = {}
         self.rates = {}
         self.active = Counter()
+        self.continuations = ContinuationStore(owner_capacity=4)
 
     def _prune(self, now):
         # Purge prompts/answers belonging to expired sessions too.
-        from services.orchestrator.run import discard_owner_continuations
         for owner, session in list(self.sessions.items()):
             if session.expires <= now:
                 del self.sessions[owner]
-                discard_owner_continuations(owner)
+                self.continuations.discard_owner(owner)
         for key, (until, _) in list(self.rates.items()):
             if until <= now:
                 del self.rates[key]
@@ -137,11 +151,9 @@ class SecurityState:
             return (owner, self.sessions[owner]) if owner in self.sessions else None
 
     def cleanup(self):
-        from services.orchestrator.run import _continuation_lock, _prune_continuations
         with self.lock:
             self._prune(monotonic())
-        with _continuation_lock:
-            _prune_continuations()
+        self.continuations.prune()
 
     def create(self, address):
         self.rate(("create", address), self.settings.session_creation_rate)
@@ -155,10 +167,9 @@ class SecurityState:
             return cookie, csrf
 
     def revoke(self, owner):
-        from services.orchestrator.run import discard_owner_continuations
         with self.lock:
             self.sessions.pop(owner, None)
-            discard_owner_continuations(owner)
+            self.continuations.discard_owner(owner)
 
     def acquire(self, owner, address):
         keys = (("global", "all"), ("ip", address), ("session", owner))
@@ -255,7 +266,9 @@ class SecurityMiddleware:
                     owner, session = saved
                     if not compare_digest(headers.get("x-csrf-token", "").encode(), session.csrf.encode()):
                         raise Rejected(403, "Session verification failed. Refresh the page and try again.")
-                    scope.setdefault("state", {})["session_id"] = owner
+                    state = scope.setdefault("state", {})
+                    state["session_id"] = owner
+                    state["continuation_store"] = SessionContinuations(self.state.continuations, owner)
                     self.state.rate(("session", owner), settings.session_rate)
                     if scope["path"] != "/api/session":
                         keys = self.state.acquire(owner, address)
@@ -313,8 +326,7 @@ class SecurityMiddleware:
             if owner:
                 # A session can expire/end in another tab while a run awaits
                 # its providers. Do not leave newly-created orphaned state.
-                from services.orchestrator.run import discard_owner_continuations
                 with self.state.lock:
                     session = self.state.sessions.get(owner)
                     if session is None or session.expires <= monotonic():
-                        discard_owner_continuations(owner)
+                        self.state.continuations.discard_owner(owner)

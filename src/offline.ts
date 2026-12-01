@@ -10,7 +10,7 @@ export const offlineDelayMs = 450
 export const offlineScenarios: OfflineScenario[] = fixtures.map(({ id, label, description, config, connectionError, requestError }) => ({
   id, label, description, config: config as RunConfig, connectionError, requestError,
 }))
-export const offlineModels: Model[] = (['openai', 'anthropic', 'ollama', 'litellm'] as const).flatMap(provider =>
+export const offlineModels: Model[] = (['openai', 'anthropic', 'ollama', 'litellm', 'commandcode'] as const).flatMap(provider =>
   [...Array.from({ length: 4 }, (_, i) => `demo-solution-${i + 1}`),
     ...Array.from({ length: 5 }, (_, i) => `demo-reviewer-${i + 1}`)].map(model => ({
     id: `${provider}:${model}`, provider, model, name: `Demo ${model.replace('demo-', '').replace('-', ' ')}`,

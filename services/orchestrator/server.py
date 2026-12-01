@@ -7,11 +7,16 @@ from pathlib import Path
 import asyncio
 from contextlib import asynccontextmanager, suppress
 import logging
+from pydantic import ValidationError
+
+from confident_answers.engine_bridge import engine_status
+from confident_answers.models import (
+    ConnectionRequest, ContinueDemoRunRequest, ContinueRunRequest, DemoRunRequest, RerunReviewsRequest, RunRequest,
+)
+from confident_answers.providers import PROVIDERS, ProviderError, list_models
+from confident_answers.run import ContinuationError, continue_run, execute_run, rerun_reviews
+from confident_answers.store import ContinuationCapacityError
 from services.orchestrator.demo import DemoError, continue_demo_run, execute_demo_run
-from services.orchestrator.engine_bridge import engine_status
-from services.orchestrator.models import ConnectionRequest, ContinueDemoRunRequest, ContinueRunRequest, DemoRunRequest, RunRequest
-from services.orchestrator.providers import PROVIDERS, ProviderError, list_models
-from services.orchestrator.run import ContinuationCapacityError, ContinuationError, continue_run, execute_run
 from services.orchestrator.security import Rejected, SecurityMiddleware, SecurityState, Settings
 
 @asynccontextmanager
@@ -29,7 +34,7 @@ async def lifespan(app):
             await cleanup
 
 
-app = FastAPI(title="Governed answers", version="1.0", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+app = FastAPI(title="Confident answers", version="1.0", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.state.security = SecurityState(Settings.from_env())
 app.add_middleware(SecurityMiddleware, state=app.state.security)
 # HTTP client debug output can contain authorization headers. Host logging
@@ -86,7 +91,7 @@ async def invalid_request(request: Request, error: RequestValidationError):
         "fields": [".".join(str(part) if isinstance(part, int) or str(part) in {
             "body", "config", "credentials", "provider", "key", "retry", "prompt", "criteria",
             "solutions", "reviewers", "id", "model", "strategy", "ratio", "leaderId", "scenarioId",
-            "openai", "anthropic", "ollama", "litellm", "schemaVersion"} else "field"
+            "openai", "anthropic", "commandcode", "ollama", "litellm", "schemaVersion"} else "field"
             for part in issue["loc"]) for issue in error.errors()]})
 
 @app.get("/api/health")
@@ -112,7 +117,7 @@ async def run(request: RunRequest, http_request: Request):
     if not engine_status()["available"]:
         raise HTTPException(status_code=503, detail="The choice-voting engine is not installed")
     try:
-        return await execute_run(request, owner=http_request.state.session_id)
+        return await execute_run(request, store=http_request.state.continuation_store)
     except ProviderError as error:
         raise HTTPException(status_code=400, detail=str(error)) from None
     except (ValueError, ImportError):
@@ -124,7 +129,7 @@ async def demo_run(request: DemoRunRequest, http_request: Request):
     if not engine["available"]:
         raise HTTPException(status_code=503, detail="The choice-voting engine is not installed")
     try:
-        result = await execute_demo_run(request, engine_version=engine["version"], owner=http_request.state.session_id)
+        result = await execute_demo_run(request, engine_version=engine["version"], store=http_request.state.continuation_store)
     except DemoError as error:
         raise HTTPException(status_code=400, detail=str(error)) from None
     except (ValueError, ImportError):
@@ -136,7 +141,7 @@ async def resume_run(token: str, request: ContinueRunRequest, http_request: Requ
     if not engine_status()["available"]:
         raise HTTPException(status_code=503, detail="The choice-voting engine is not installed")
     try:
-        return await continue_run(token, request, owner=http_request.state.session_id)
+        return await continue_run(token, request, store=http_request.state.continuation_store)
     except ContinuationError as error:
         raise HTTPException(status_code=410, detail=str(error)) from None
     except ProviderError as error:
@@ -149,13 +154,31 @@ async def resume_demo_run(token: str, request: ContinueDemoRunRequest, http_requ
     if not engine_status()["available"]:
         raise HTTPException(status_code=503, detail="The choice-voting engine is not installed")
     try:
-        return await continue_demo_run(token, request, owner=http_request.state.session_id)
+        return await continue_demo_run(token, request, store=http_request.state.continuation_store)
     except ContinuationError as error:
         raise HTTPException(status_code=410, detail=str(error)) from None
     except DemoError as error:
         raise HTTPException(status_code=400, detail=str(error)) from None
     except (ValueError, ImportError):
         raise HTTPException(status_code=503, detail="The decision engine could not evaluate this demo run") from None
+
+
+@app.post("/api/runs/{token}/reviews")
+async def restart_reviews(token: str, request: RerunReviewsRequest, http_request: Request):
+    for reviewer in request.reviewers:
+        require_provider(reviewer.provider)
+    if not engine_status()["available"]:
+        raise HTTPException(status_code=503, detail="The choice-voting engine is not installed")
+    try:
+        return await rerun_reviews(token, request, store=http_request.state.continuation_store)
+    except ContinuationError as error:
+        raise HTTPException(status_code=410, detail=str(error)) from None
+    except ProviderError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    except ValidationError:
+        raise HTTPException(status_code=422, detail="Invalid reviewer configuration; keep the designated leader when using leader-driven governance") from None
+    except (ValueError, ImportError):
+        raise HTTPException(status_code=503, detail="The decision engine could not evaluate this run") from None
 
 
 @app.api_route("/api/{unmatched:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])

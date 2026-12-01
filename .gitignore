@@ -2,6 +2,9 @@ node_modules/
 .npm-cache/
 dist/
 coverage/
+build/
+.artifacts/
+*.egg-info/
 .venv/
 .pytest_cache/
 __pycache__/
@@ -11,6 +14,9 @@ application.log
 !.env.example
 .claude/
 scripts/
+!/scripts/
+/scripts/*
+!/scripts/dev.mjs
 config/*
-!config/openai-models.json
 !config/anthropic-models.json
+!config/openai-models.json

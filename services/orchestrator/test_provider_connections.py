@@ -28,7 +28,7 @@ def request_error(provider, response=None, failure=None):
     return asyncio.run(check())
 
 
-@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+@pytest.mark.parametrize("provider", ["openai", "anthropic", "commandcode"])
 @pytest.mark.parametrize("status", [401, 403, 503])
 def test_connection_http_errors_are_sanitized(provider, status):
     message = request_error(provider, httpx.Response(status, json={"error": "private provider body with artificial-secret"}))
@@ -125,10 +125,21 @@ def test_discovery_and_failed_agent_outputs_expose_only_safe_diagnostics(monkeyp
 
 @pytest.mark.parametrize("provider,catalog,count", [
     ("openai", providers.OPENAI_CATALOG, 10), ("anthropic", providers.ANTHROPIC_CATALOG, 12)])
-def test_catalog_endpoint_never_contacts_a_provider_or_claims_key_validation(monkeypatch, provider, catalog, count):
-    def forbidden(*args, **kwargs):
-        raise AssertionError("Catalog setup attempted HTTP")
-    monkeypatch.setattr(httpx, "AsyncClient", forbidden)
+def test_catalog_endpoint_validates_key_before_returning_catalog(monkeypatch, provider, catalog, count):
+    calls = []
+    def respond(request):
+        calls.append(request)
+        assert request.method == "GET"
+        assert str(request.url) == providers.PROVIDERS[provider]["url"] + "/v1/models"
+        if provider == "anthropic":
+            assert request.headers["x-api-key"] == "artificial-unverified-key"
+            assert request.headers["anthropic-version"] == "2026-10-21"
+            assert "authorization" not in request.headers
+        else:
+            assert request.headers["authorization"] == "Bearer artificial-unverified-key"
+        return httpx.Response(200, json={"data": []})
+    original = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: original(**kwargs, transport=httpx.MockTransport(respond)))
     client = TestClient(app)
     response = client.post("/api/models", json={"provider": provider, "key": "artificial-unverified-key"})
     assert response.status_code == 200
@@ -137,6 +148,33 @@ def test_catalog_endpoint_never_contacts_a_provider_or_claims_key_validation(mon
     assert len(models) == count
     assert "artificial-unverified-key" not in response.text
     assert client.post("/api/models", json={"provider": provider, "key": "  "}).status_code == 400
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+@pytest.mark.parametrize("status,body", [(401, {"error": "artificial-private"}), (403, {}), (429, {}), (503, {}), (200, {}), (200, {"data": "invalid"})])
+def test_cloud_setup_rejects_failed_validation_without_returning_catalog(monkeypatch, provider, status, body):
+    def respond(request):
+        assert request.method == "GET"
+        return httpx.Response(status, json=body)
+    original = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: original(**kwargs, transport=httpx.MockTransport(respond)))
+    response = TestClient(app).post("/api/models", json={"provider": provider, "key": "artificial-private"})
+    assert response.status_code == 400
+    assert "models" not in response.json()
+    assert "artificial-private" not in response.text
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+def test_cloud_setup_rejects_unreachable_validation_endpoint(monkeypatch, provider):
+    def respond(request):
+        raise httpx.ReadTimeout("artificial-private", request=request)
+    original = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: original(**kwargs, transport=httpx.MockTransport(respond)))
+    response = TestClient(app).post("/api/models", json={"provider": provider, "key": "artificial-private"})
+    assert response.status_code == 400
+    assert "Request timed out" in response.json()["detail"]
+    assert "artificial-private" not in response.text
 
 
 @pytest.mark.parametrize("path,body,status", [
@@ -146,7 +184,10 @@ def test_catalog_endpoint_never_contacts_a_provider_or_claims_key_validation(mon
     ("/api/runs", {"credentials": {"anthropic": "artificial-private"}}, 422),
     ("/api/runs/invalid-token/continue", {"retry": False}, 410),
 ])
-def test_api_success_and_error_responses_are_not_cacheable(path, body, status):
+def test_api_success_and_error_responses_are_not_cacheable(monkeypatch, path, body, status):
+    original = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: original(**kwargs,
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json={"data": []}))))
     client = TestClient(app)
     response = client.get(path) if body is None else client.post(path, json=body)
     assert response.status_code == status

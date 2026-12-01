@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Check, Clipboard, KeyRound, LoaderCircle, MessagesSquare, Moon, Play, ShieldCheck, Sun, X } from 'lucide-react'
-import { buildConfig, resizeAgents, type Agent, type Model, type Output, type Provider, type RunResult, type Strategy } from './run'
+import { Check, Clipboard, KeyRound, LoaderCircle, MessagesSquare, Moon, ShieldCheck, Sun, X } from 'lucide-react'
+import { buildConfig, buildReviewers, resizeAgents, type Agent, type AgentConfig, type Model, type Output, type Provider, type RunResult, type Strategy } from './run'
 import WinnerPage from './WinnerPage'
 import ReviewerRetryDialog from './ReviewerRetryDialog'
+import RunActions from './RunActions'
 import ReviewerList from './ReviewerList'
 import DecisionDetails from './DecisionDetails'
+import PartialDecision from './PartialDecision'
 import { describeOutcome, outputName } from './result'
 import { createApiClient, initialProviders, offlineProviders, type Connection } from './api'
 import { hasModelCatalog } from './modelCatalog'
@@ -38,6 +40,8 @@ function App() {
   const [running, setBusy] = useState(false)
   const [pending, setPending] = useState<RunResult | null>(null)
   const decisionSent = useRef(false)
+  const reviewRerunSent = useRef(false)
+  const [reviewOnlyRunning, setReviewOnlyRunning] = useState(false)
   const busy = running || pending !== null
   const [result, setResult] = useState<RunResult | null>(null)
   const [page, setPage] = useState<'setup' | 'result'>('setup')
@@ -101,8 +105,9 @@ function App() {
     try { localStorage.setItem('governed-answers-theme', next) } catch { /* Theme switching still works when storage is blocked. */ }
   }
 
-  function changed() {
-    setResult(null); setError('')
+  function changed(preserveAnswers = false) {
+    if (!preserveAnswers) setResult(null)
+    setError('')
     if (window.location.hash === '#result') window.history.replaceState(null, '', window.location.pathname + window.location.search)
     setPage('setup')
   }
@@ -127,7 +132,7 @@ function App() {
     changed()
   }
   function changeModel(kind: 'solution' | 'reviewer', id: string, modelId: string) {
-    changed()
+    changed(kind === 'reviewer' && !!result?.reviewRecovery)
     const update = (agents: Agent[]) => agents.map((agent) => agent.id === id ? { ...agent, modelId } : agent)
     if (kind === 'solution') setSolutions(update)
     else setReviewers(update)
@@ -164,10 +169,10 @@ function App() {
       setReviewers(fill)
       setKey('')
       setConnectionStatus(catalogConnection
-        ? `${connection?.name} configured. ${data.models.length} catalog models loaded. Key and model access are checked when you run. Choose Done to assign models or add another provider.`
+        ? `${connection?.name} connected. API key validated; ${data.models.length} catalog models loaded. Individual model access and credits are checked when you run. Choose Done to assign models or add another provider.`
         : `${connection?.name} connected. ${data.models.length} models available. Add another provider or choose Done to assign models.`)
       setProvider(providers.find(item => !nextModels.some(model => model.provider === item.id))?.id ?? provider)
-      changed()
+      changed(!!result?.reviewRecovery)
     } catch (failure) {
       setConnectionError(failure instanceof Error ? failure.message : 'Connection failed.')
     } finally { setConnecting(false) }
@@ -184,7 +189,7 @@ function App() {
     setKey(''); setConnectionError('')
     setProvider(id)
     setConnectionStatus(`${providers.find(item => item.id === id)?.name} disconnected. Its key was cleared.${next.length ? ' Affected agents now use an available model.' : ' Connect a provider to assign models again.'}`)
-    changed()
+    changed(!!result?.reviewRecovery)
   }
 
   async function run(event: FormEvent) {
@@ -229,6 +234,28 @@ function App() {
     finally { setBusy(false) }
   }
 
+  async function rerunReviews(nextReviewers: AgentConfig[]) {
+    if (busy || reviewRerunSent.current || !result?.reviewRecovery) return
+    reviewRerunSent.current = true
+    setBusy(true); setReviewOnlyRunning(true); setError('')
+    try {
+      const completed = await api.rerunReviews(result, nextReviewers, credentials)
+      setReviewers(presetAgents(completed.config.reviewers))
+      receiveResult(completed)
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Reviews could not be rerun.')
+    } finally {
+      reviewRerunSent.current = false
+      setBusy(false); setReviewOnlyRunning(false)
+    }
+  }
+
+  function runReviewsFromSetup() {
+    if (!result?.reviewRecovery || busy) return
+    try { void rerunReviews(buildReviewers(reviewers, models, result.config)) }
+    catch (failure) { setError(failure instanceof Error ? failure.message : 'Check the reviewer configuration.') }
+  }
+
   async function copy(output: Output) {
     try { await navigator.clipboard.writeText(output.text ?? ''); setCopied(output.id); setTimeout(() => setCopied(''), 1800) }
     catch { setError('Could not copy the answer.') }
@@ -250,13 +277,18 @@ function App() {
   </article>
 
   return <div className="app">
-    <header className="app-header"><div className="brand"><img className="brand-logo" src="/besser-logo.png" alt="BESSER" width="128" height="34" /><h1>Governed answers</h1></div>
+    <header className="app-header"><div className="brand"><a className="brand-link" href="https://besser-pearl.org/" aria-label="BESSER website"><img className="brand-logo" src="/besser-logo.png" alt="BESSER" width="128" height="34" /></a><h1>Confident answers</h1></div>
       <div className="header-actions">{page === 'setup' && <button className="plain-button" type="button" disabled={busy} onClick={openConnections}>
         <KeyRound size={17} /> Connections <span className="connection-count">{new Set(models.map((model) => model.provider)).size}</span>
       </button>}<button className="icon-button theme-toggle" type="button" aria-label="Dark mode" aria-pressed={theme === 'dark'}
         title={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`} onClick={toggleTheme}>
         {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
-      </button></div>
+      </button><a className="icon-button" href="https://github.com/ademait/web-governance-llm" target="_blank" rel="noopener noreferrer"
+        aria-label="View project on GitHub (opens in a new tab or window)" title="View project on GitHub">
+        <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">
+          <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.65 7.65 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+        </svg>
+      </a></div>
     </header>
     {offline && <section className="offline-banner" aria-label="Offline demo mode">
       <div className="offline-heading"><strong>Offline demo · Real governance engine</strong><a href={window.location.pathname}>Exit demo</a></div>
@@ -295,7 +327,7 @@ function App() {
           <AgentGroup kind="solution" title="Solutions" agents={solutions} models={models} providers={providers}
             onCount={(count) => { changed(); setSolutions((current) => resizeAgents(current, count, 'solution', models)) }} onModel={changeModel} />
           <AgentGroup kind="reviewer" title="Reviewers" agents={reviewers} models={models} providers={providers}
-            onCount={(count) => { changed(); setReviewers((current) => resizeAgents(current, count, 'reviewer', models)); if (Number(leaderId.split('_')[1]) > count) setLeaderId('reviewer_1') }} onModel={changeModel} />
+            onCount={(count) => { changed(!!result?.reviewRecovery); setReviewers((current) => resizeAgents(current, count, 'reviewer', models)); if (Number(leaderId.split('_')[1]) > count && !result?.reviewRecovery) setLeaderId('reviewer_1') }} onModel={changeModel} />
         </fieldset>
         <div className="run-bar"><div className="governance-fields">
           <div className="rule-field"><label htmlFor="governance">Governance</label>
@@ -315,9 +347,10 @@ function App() {
               {reviewers.map((agent, index) => <option key={agent.id} value={agent.id}>Reviewer {index + 1}</option>)}
             </select>
           </div>}
-        </div><button className="primary-button" type="submit" disabled={busy}>
-          {running ? <LoaderCircle className="spin" size={17} /> : <Play size={16} />} {pending ? 'Waiting for decision' : running ? 'Running' : 'Run'}
-        </button></div>
+        </div><RunActions busy={busy} running={running} pending={!!pending} reviewOnlyRunning={reviewOnlyRunning}
+          canReviewOnly={!offline && !!result?.reviewRecovery} onReviewOnly={runReviewsFromSetup} /></div>
+        {!offline && result?.reviewRecovery && <p className="policy-help">Run starts new answers and reviews. Run reviews only uses the saved answers and the reviewer selections above. You can change reviewers or connections without losing the saved answers; the original prompt, criteria, and governance rule stay fixed.</p>}
+        {!offline && result?.status === 'incomplete' && !result.reviewRecovery && <p className="policy-help">This result has no saved-answer recovery token. Restart the backend and start a new run to enable partial decisions and review-only reruns.</p>}
         <p id="policy-help" className="policy-help">{strategy === 'plurality'
           ? 'The answer with the most votes wins, even with less than half of the votes. Every reviewer must choose an answer. A tie means no winner.'
           : strategy === 'majority'
@@ -325,7 +358,7 @@ function App() {
           : strategy === 'absolute_majority'
           ? 'The answer with the most votes must exceed the threshold among all reviewers, including those who abstain. Ties have no winner.'
           : 'The selected leader chooses the winning answer. Other reviews are advisory. Without a valid choice from the leader, no winner is selected.'}</p>
-        {busy && <p className="run-status" role="status">{pending ? 'Waiting for your reviewer retry decision.' : result?.continuation ? 'Finalizing reviewer results...' : offline ? 'Evaluating artificial responses with the governance engine...' : 'Generating answers and reviewer choices...'}</p>}
+        {busy && <p className="run-status" role="status">{pending ? 'Waiting for your reviewer retry decision.' : reviewOnlyRunning ? 'Reviewing saved answers; solution agents are not running…' : result?.continuation ? 'Finalizing reviewer results...' : offline ? 'Evaluating artificial responses with the governance engine...' : 'Generating answers and reviewer choices...'}</p>}
         {error && <p className="error-text" role="alert">{error}</p>}
         {error && result?.continuation && !busy && <button type="button" className="plain-button"
           onClick={() => decideRetry(false, result)}>Continue without retry</button>}
@@ -336,6 +369,7 @@ function App() {
         <div className="results-heading"><h2 ref={resultHeading} tabIndex={-1}>{outcome.title}</h2>
           <span className={`status ${result.status === 'failed' ? 'status-failed' : result.status === 'no_decision' ? 'status-neutral' : 'unresolved'}`}>{outcome.label}</span></div>
         <p id="outcome-description" className="outcome-reason">{outcome.explanation}</p>
+        <PartialDecision result={result} />
         <div className="tabs" role="tablist" aria-label="Result views">
           {([['outcome', 'Outcome'], ['answers', `Answers (${result.solutions.length})`], ['reviews', `Reviews (${result.reviews.length})`]] as const).map(([id, label]) =>
             <button type="button" key={id} role="tab" id={`tab-${id}`} aria-selected={tab === id} aria-controls={`panel-${id}`}
@@ -367,22 +401,21 @@ function App() {
       <p id="connections-help" className="connection-help">{offline
         ? <>API-key entry is hidden in offline demo mode. <a href={window.location.pathname}>Exit demo to connect providers</a>.</>
         : 'Configure providers one at a time, then assign their models to any solution or reviewer agent. Keys stay in memory for this page and are cleared on refresh.'}</p>
-      {!offline && <p className="policy-help" id="key-privacy">During a run, this website sends the required keys to its server, then to the matching providers. Only enter keys if you trust the site operator. Disconnect or refresh to clear them from this page.</p>}
+      {!offline && <p className="policy-help" id="key-privacy">During connection setup and runs, this website sends the required keys to its server, then to the matching providers. Only enter keys if you trust the site operator. Disconnect or refresh to clear them from this page.</p>}
       {connectedProviders.map((item) =>
         <div className="connected-row" key={item.id}><span><Check size={15} /> {item.name} · {models.filter(model => model.provider === item.id).length} {!offline && hasModelCatalog(item.id) ? 'catalog models' : 'models'}</span>
           <button type="button" className="icon-button" title={`Disconnect ${item.name}`} aria-label={`Disconnect ${item.name}`} disabled={connecting} onClick={() => disconnect(item.id)}><X size={16} /></button></div>)}
       <p className="connection-status" role="status" aria-atomic="true">{connectionStatus}</p>
       <form onSubmit={connect}><label htmlFor="provider">Provider</label><select id="provider" disabled={connecting} value={provider} onChange={(event) => { setProvider(event.target.value as Provider); setKey(''); setConnectionError('') }}>
-        {providers.map((item) => <option key={item.id} value={item.id}>{item.name}{connectedProviders.some(connected => connected.id === item.id) ? !offline && hasModelCatalog(item.id) ? ' · Configured' : ' · Connected' : ''}</option>)}</select>
+        {providers.map((item) => <option key={item.id} value={item.id}>{item.name}{connectedProviders.some(connected => connected.id === item.id) ? ' · Connected' : ''}</option>)}</select>
         {offline ? <p className="policy-help">Demo connection: loads local model fixtures. No API key required.</p> : <>
           <label htmlFor="provider-key">API key {connection?.keyRequired ? '' : '(optional)'}</label>
+          {connection?.keyRequired && <p className="policy-help">Your API key is validated before this connection is added. This check does not generate a response. Individual model access and credits are checked when you run.</p>}
           <input ref={keyField} id="provider-key" type="password" autoComplete="off" spellCheck={false} aria-invalid={!!connectionError} aria-describedby={['key-privacy', connectionError ? 'connection-error' : ''].filter(Boolean).join(' ')} disabled={connecting} value={key} onChange={(event) => setKey(event.target.value)} />
-          {connectedProviders.some(item => item.id === provider) && <p className="policy-help">{catalogConnection
-            ? 'Enter a key to replace the configured key. It will be checked when you run.'
-            : 'Enter a key to update this connection. The current connection stays active if the update fails.'}</p>}
+          {connectedProviders.some(item => item.id === provider) && <p className="policy-help">Enter a key to update this connection. The current connection stays active if the update fails.</p>}
         </>}
         {connectionError && <p id="connection-error" className="error-text" role="alert">{connectionError}</p>}
-        <button type="submit" className="primary-button" disabled={connecting}>{connecting && <LoaderCircle className="spin" size={16} />}{connecting ? 'Connecting' : offline ? 'Load models' : catalogConnection ? connectedProviders.some(item => item.id === provider) ? 'Update key' : `Configure ${connection?.name}` : connectedProviders.some(item => item.id === provider) ? 'Update connection' : 'Connect provider'}</button>
+        <button type="submit" className="primary-button" disabled={connecting}>{connecting && <LoaderCircle className="spin" size={16} />}{connecting ? 'Connecting' : offline ? 'Load models' : connectedProviders.some(item => item.id === provider) ? 'Update connection' : 'Connect provider'}</button>
       </form>
       <div className="connection-actions">
         <button type="button" className="plain-button" disabled={connecting || busy} onClick={async () => {
@@ -400,7 +433,7 @@ function AgentGroup({ kind, title, agents, models, providers, onCount, onModel }
 }) {
   return <section className="agent-group" aria-label={title}><div className="group-heading"><h2>{kind === 'solution' ? <MessagesSquare size={16} /> : <ShieldCheck size={16} />}{title}</h2><div className="count-field">
     <label htmlFor={`${kind}-count`}>Agents</label><select id={`${kind}-count`} value={agents.length} onChange={(event) => onCount(Number(event.target.value))}>
-      {(kind === 'solution' ? [2, 3, 4, 5] : [1, 2, 3, 4, 5]).map((count) => <option key={count}>{count}</option>)}</select></div></div>
+      {(kind === 'solution' ? [2, 3, 4, 5, 6, 7, 8, 9] : [1, 2, 3, 4, 5, 6, 7, 8, 9]).map((count) => <option key={count}>{count}</option>)}</select></div></div>
     <div className="agent-list">{agents.map((agent, index) => <div className="agent-row" key={agent.id}>
       <label htmlFor={`${agent.id}-model`}>{kind === 'solution' ? 'Solution' : 'Reviewer'} {index + 1}</label>
       <select id={`${agent.id}-model`} value={agent.modelId} title={models.find((model) => model.id === agent.modelId)?.name}

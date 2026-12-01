@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "confident-answers"
+version = "0.1.0"
+description = "Independent LLM answers, blinded reviews, and governance-based selection"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+  "pydantic>=2.9,<3", "httpx==0.28.1", "governancedsl==0.1.2",
+  "besser==7.0.0", "antlr4-python3-runtime==4.13.1",
+  "besser-governance-engine==1.1.0.dev1",
+]
+
+[project.optional-dependencies]
+server = ["fastapi==0.116.2", "uvicorn>=0.30,<1"]
+test = ["pytest~=8.4.2"]
+
+[tool.setuptools.packages.find]
+include = ["confident_answers*"]
+
+[tool.setuptools.package-data]
+confident_answers = ["data/*.json", "py.typed"]
