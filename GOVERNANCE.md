@@ -20,6 +20,6 @@ Anyone can open an issue or take part in the discussion. Maintainers help clarif
 
 ## Pull requests
 
-Anyone can propose a change through a pull request. Maintainers review changes for correctness, fit with the project, and the evidence provided by tests or manual checks. They record the decision in the pull request and resolve outstanding maintainer objections before merging. See the [contribution guide](CONTRIBUTING.md) for the development workflow.
+Anyone can propose a change through a pull request targeting `dev`. Maintainers review changes for correctness, fit with the project, and the evidence provided by tests or manual checks. They record the decision in the pull request and resolve outstanding maintainer objections before merging. See the [contribution guide](CONTRIBUTING.md) for the development workflow.
 
 Adapted from the [BESSER project governance](https://github.com/BESSER-PEARL/BESSER/blob/master/GOVERNANCE.md).

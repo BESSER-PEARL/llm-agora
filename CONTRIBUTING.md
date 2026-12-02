@@ -20,9 +20,9 @@ Use the [local setup instructions](README.md#run-locally) to install the Python 
 
 ## Submit a pull request
 
-1. Create a focused branch from `main` in your clone or fork.
+1. Create a focused branch from `dev` in your clone or fork.
 2. Update the relevant tests and documentation when behavior changes. For changes to governance decisions, exercise the affected rule with the packaged engine.
 3. Run the checks relevant to your change. The [verification section](README.md#verify) lists the full set.
-4. Open a pull request against `main`. Describe the change and its motivation, link any related issue, and list the checks you ran. Include screenshots for visual changes when they help reviewers.
+4. Open a pull request against `dev`. Describe the change and its motivation, link any related issue, and list the checks you ran. Include screenshots for visual changes when they help reviewers.
 
 Adapted from the [BESSER contribution guide](https://github.com/BESSER-PEARL/BESSER/blob/master/CONTRIBUTING.md).
