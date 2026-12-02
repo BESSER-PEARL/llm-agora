@@ -370,3 +370,12 @@ python -m pip check
 ```
 
 Run these commands with the Python environment activated. Backend tests use stubbed provider responses with the real packaged engine and make no paid model calls.
+
+## About
+
+The demonstrator applies research on executable governance policies to selecting among answers from LLM agents. [BESSER project](https://besser-pearl.org/)
+
+- **ACM TOSEM, 2026.** The journal article presents the Governance DSL and executable decision engine that the demonstrator uses. [A Framework for Defining and Enforcing Governance Policies in Human-Agent Software Development](https://doi.org/10.1145/3844953)
+- **IEEE/ACM ASE, 2025.** The New Ideas and Emerging Results paper introduces the design and motivation for the Governance DSL. [Towards Automated Governance: A DSL for Human-Agent Collaboration in Software Projects](https://doi.org/10.1109/ASE63991.2025.00337) · [Open preprint](https://arxiv.org/abs/2510.14465)
+
+If you use this demonstrator in your research, please cite the TOSEM article. GitHub's **Cite this repository** menu uses the metadata in [CITATION.cff](CITATION.cff).
