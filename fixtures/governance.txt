@@ -1,0 +1,15 @@
+Scopes:
+    Projects:
+        answers
+Participants:
+    Individuals:
+        (Agent) solution_1, (Agent) solution_2, (Agent) reviewer_1, (Agent) reviewer_2, (Agent) reviewer_3
+MajorityPolicy review_answers {
+    Scope: answers
+    DecisionType as ElementList: solution_1, solution_2
+    Participant list: reviewer_1, reviewer_2, reviewer_3
+    Conditions:
+        MinParticipants: 2
+    Parameters:
+        ratio: 0.6
+}

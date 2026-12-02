@@ -163,13 +163,23 @@ th { color: var(--muted); font-weight: 500; }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
 
 .governance-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; min-width: 0; }
+.governance-choices, .governance-upload { display: flex; align-items: center; gap: 8px; }
+.governance-choices { flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .rule-field { min-width: 0; align-items: center; }
 .rule-field label { color: var(--muted); font-size: 12px; }
 .rule-field select { max-width: 100%; }
 .rule-field input { width: 90px; }
 .policy-help { color: var(--muted); font-size: 12px; line-height: 1.5; margin: 12px 0 0; }
+.policy-import { margin-top: 12px; overflow-wrap: anywhere; }
+.policy-import p { margin: 0; }
 @media (max-width: 680px) { .governance-fields { flex: 1 1 100%; } }
 @media (max-width: 400px) { .rule-field { align-items: flex-start; gap: 6px; } }
+@media (min-width: 360px) and (max-width: 480px) {
+  .governance-choices { flex-wrap: nowrap; }
+  .governance-choices select { min-width: 0; }
+  .governance-upload { flex: 0 0 42%; }
+  .governance-upload button { min-width: 0; padding-inline: 8px; }
+}
 
 .winner-page { max-width: 800px; margin: 0 auto; }
 .result-back { margin-bottom: 27px; }

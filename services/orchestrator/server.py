@@ -9,9 +9,10 @@ from contextlib import asynccontextmanager, suppress
 import logging
 from pydantic import ValidationError
 
-from confident_answers.engine_bridge import engine_status
+from confident_answers.engine_bridge import GovernancePolicyError, engine_status, open_imported_ballot
 from confident_answers.models import (
-    ConnectionRequest, ContinueDemoRunRequest, ContinueRunRequest, DemoRunRequest, RerunReviewsRequest, RunRequest,
+    MAX_WEB_AGENTS, ConnectionRequest, ContinueDemoRunRequest, ContinueRunRequest, DemoRunRequest,
+    GovernanceValidationRequest, RerunReviewsRequest, RunRequest,
 )
 from confident_answers.providers import PROVIDERS, ProviderError, list_models
 from confident_answers.run import ContinuationError, continue_run, execute_run, rerun_reviews
@@ -91,6 +92,7 @@ async def invalid_request(request: Request, error: RequestValidationError):
         "fields": [".".join(str(part) if isinstance(part, int) or str(part) in {
             "body", "config", "credentials", "provider", "key", "retry", "prompt", "criteria",
             "solutions", "reviewers", "id", "model", "strategy", "ratio", "leaderId", "scenarioId",
+            "governancePolicy", "solutionCount", "reviewerCount",
             "openai", "anthropic", "commandcode", "ollama", "litellm", "schemaVersion"} else "field"
             for part in issue["loc"]) for issue in error.errors()]})
 
@@ -118,10 +120,32 @@ async def run(request: RunRequest, http_request: Request):
         raise HTTPException(status_code=503, detail="The choice-voting engine is not installed")
     try:
         return await execute_run(request, store=http_request.state.continuation_store)
-    except ProviderError as error:
+    except (ProviderError, GovernancePolicyError) as error:
         raise HTTPException(status_code=400, detail=str(error)) from None
     except (ValueError, ImportError):
         raise HTTPException(status_code=503, detail="The decision engine could not evaluate this run") from None
+
+
+@app.post("/api/governance/validate")
+def validate_governance(request: GovernanceValidationRequest):
+    if not engine_status()["available"]:
+        raise HTTPException(status_code=503, detail="The choice-voting engine is not installed")
+    solution_slots = [f"solution_{number}" for number in range(1, MAX_WEB_AGENTS + 1)]
+    reviewer_slots = {f"reviewer_{number}": number for number in range(1, MAX_WEB_AGENTS + 1)}
+    solution_ids = set(solution_slots[:request.solutionCount]) if request.solutionCount is not None else None
+    reviewer_ids = set(list(reviewer_slots)[:request.reviewerCount]) if request.reviewerCount is not None else None
+    try:
+        ballot = open_imported_ballot(request.governancePolicy, solution_ids, reviewer_ids, "validation")
+        solution_count = len(ballot.element_ids)
+        if not 2 <= solution_count <= len(solution_slots) or set(ballot.element_ids) != set(solution_slots[:solution_count]):
+            raise GovernancePolicyError("The policy must list two to nine consecutive solution IDs starting with solution_1.")
+        if not set(ballot.reviewer_ids) <= reviewer_slots.keys():
+            raise GovernancePolicyError("Use reviewer IDs from reviewer_1 through reviewer_9.")
+    except GovernancePolicyError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    return {"policyId": ballot.policy_id, "reviewerIds": ballot.reviewer_ids,
+            "minimumParticipants": ballot.minimum_participants, "solutionCount": solution_count,
+            "minimumReviewerCount": max(reviewer_slots[name] for name in ballot.reviewer_ids)}
 
 @app.post("/api/demo/runs")
 async def demo_run(request: DemoRunRequest, http_request: Request):
@@ -173,7 +197,7 @@ async def restart_reviews(token: str, request: RerunReviewsRequest, http_request
         return await rerun_reviews(token, request, store=http_request.state.continuation_store)
     except ContinuationError as error:
         raise HTTPException(status_code=410, detail=str(error)) from None
-    except ProviderError as error:
+    except (ProviderError, GovernancePolicyError) as error:
         raise HTTPException(status_code=400, detail=str(error)) from None
     except ValidationError:
         raise HTTPException(status_code=422, detail="Invalid reviewer configuration; keep the designated leader when using leader-driven governance") from None

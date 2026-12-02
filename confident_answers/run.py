@@ -5,7 +5,7 @@ import json
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from secrets import token_urlsafe
 from threading import Lock
@@ -14,7 +14,7 @@ from uuid import uuid4
 
 import httpx
 from . import providers
-from confident_answers.engine_bridge import open_ballot
+from confident_answers.engine_bridge import open_ballot, open_imported_ballot
 from confident_answers.models import AgentConfig, ContinueRunRequest, DEFAULT_CRITERIA, ReviewChoice, RunConfig, RunRequest, RerunReviewsRequest
 from confident_answers.policy_compiler import compile_config
 from confident_answers.reviewer import ReviewOutputError, parse_review
@@ -48,6 +48,12 @@ class WorkflowState:
     execution: dict | None = None
     continued: bool = False
     review_round: int = 1
+    ballot_opened_at: datetime | None = None
+    ballot_deadline: datetime | None = None
+    review_times: dict[str, datetime] = field(default_factory=dict)
+
+    def deadline_passed(self) -> bool:
+        return self.ballot_deadline is not None and datetime.now(timezone.utc) >= self.ballot_deadline
 
 
 # Only server-owned inputs, successful answers, validated choices and sanitized
@@ -94,6 +100,16 @@ def _eligible(config: RunConfig) -> set[str]:
     return {config.leaderId} if config.strategy == "leader_driven" else {agent.id for agent in config.reviewers}
 
 
+def _run_ballot(config: RunConfig, run_id: str, candidates: set[str] | None = None, *,
+                opened_at: datetime | None = None, partial: bool = False):
+    solution_ids = {agent.id for agent in config.solutions}
+    if config.governancePolicy is not None:
+        return open_imported_ballot(config.governancePolicy, solution_ids, _eligible(config), run_id,
+                                    candidate_ids=candidates, opened_at=opened_at, partial=partial)
+    return open_ballot(compile_config(config, sorted(candidates) if candidates is not None else None, partial=partial),
+                       solution_ids if candidates is None else candidates, _eligible(config), run_id)
+
+
 def _candidates(solutions: list[dict]) -> list[dict]:
     return [{"id": item["id"], "answer": item["text"]} for item in solutions if item["status"] == "completed"]
 
@@ -104,7 +120,8 @@ def _review_input(config: RunConfig, candidates: list[dict]) -> str:
 
 
 def _result(state: WorkflowState, **outcome) -> dict:
-    result = {"schemaVersion": "1.0", "id": state.id, "config": state.config.model_dump(),
+    config = state.config.model_dump(exclude={"governancePolicy"} if state.config.governancePolicy is None else None)
+    result = {"schemaVersion": "1.0", "id": state.id, "config": config,
               "solutions": deepcopy(state.solutions), "reviews": deepcopy(state.reviews), **outcome}
     if state.execution is not None:
         result["execution"] = deepcopy(state.execution)
@@ -146,12 +163,11 @@ def _evaluate(state: WorkflowState) -> dict:
 def _evaluate_ballot(state: WorkflowState, *, partial: bool = False) -> dict:
     from governance.engine.choice_voting import ChoiceAbstention, ChoiceVote
     candidates = _candidates(state.solutions)
-    ballot = open_ballot(compile_config(state.config, [item["id"] for item in candidates], partial=partial),
-                         {item["id"] for item in candidates}, _eligible(state.config),
-                         state.id + "-partial" if partial else state.id)
+    ballot = _run_ballot(state.config, state.id + "-partial" if partial else state.id,
+                         {item["id"] for item in candidates}, opened_at=state.ballot_opened_at, partial=partial)
     for reviewer_id, choice in state.choices.items():
         if reviewer_id in ballot.reviewer_ids:
-            now = datetime.now(timezone.utc)
+            now = state.review_times[reviewer_id] if state.ballot_opened_at is not None else datetime.now(timezone.utc)
             if choice.candidateId is not None:
                 ballot.cast(ChoiceVote(reviewer_id, choice.candidateId, now, choice.rationale))
             else:
@@ -191,16 +207,21 @@ async def _gather_calls(*calls):
         raise
 
 
-async def _review(agent, review_input, allowed, call, previous=None):
+async def _review(agent, review_input, allowed, call, previous=None, *, deadline=None):
     attempts = deepcopy(previous["attempts"]) if previous else []
     item = await call(agent, review_input, RECOVERY_INSTRUCTIONS if previous else REVIEW_INSTRUCTIONS, True)
+    submitted_at = datetime.now(timezone.utc)
     reviewed = {key: value for key, value in item.items() if key not in ("text", "failureKind")}
     attempt = {"number": len(attempts) + 1, "format": providers.review_format(agent.provider, agent.model)}
     attempts.append(attempt)
     reviewed.update(candidateId=None, attempts=attempts)
     if item["status"] != "completed":
         attempt.update(status="failed", failureKind=item["failureKind"])
-        return reviewed, None
+        return reviewed, None, submitted_at
+    if deadline is not None and submitted_at >= deadline:
+        attempt.update(status="failed")
+        reviewed.update(status="failed", error="Review arrived after the governance deadline")
+        return reviewed, None, submitted_at
     text = item["text"]
     # Fingerprints preserve attempt identity without retaining arbitrary
     # malformed text, credentials echoed by a model, or provider bodies.
@@ -211,11 +232,11 @@ async def _review(agent, review_input, allowed, call, previous=None):
         reviewed.update(candidateId=choice.candidateId, rationale=choice.rationale,
                         status="voted" if choice.candidateId is not None else "abstained")
         attempt.update(status=reviewed["status"], cleanup=cleanup)
-        return reviewed, choice
+        return reviewed, choice, submitted_at
     except ReviewOutputError as error:
         attempt.update(status="invalid", validationError=str(error))
         reviewed.update(status="invalid", error="Reviewer returned an invalid choice")
-        return reviewed, None
+        return reviewed, None, submitted_at
 
 
 async def execute_run(request: RunRequest, *, store=None) -> dict:
@@ -235,11 +256,14 @@ async def execute_workflow(config: RunConfig, complete: Completion, *, mode="liv
     config = config.model_copy(deep=True)
     run_id = str(uuid4())
     # Validate engine compatibility before starting billable provider calls.
-    open_ballot(compile_config(config), {agent.id for agent in config.solutions}, _eligible(config), run_id)
+    ballot = _run_ballot(config, run_id)
     call = _limited_calls(complete)
     solutions = await _gather_calls(*(call(agent, config.prompt,
         "Answer the user's question independently. Be clear about uncertainty.") for agent in config.solutions))
     state = WorkflowState(run_id, config, solutions, [], {}, mode, deepcopy(execution))
+    if config.governancePolicy is not None:
+        state.ballot_opened_at = ballot.opened_at
+        state.ballot_deadline = ballot.deadline_at
     candidates = _candidates(solutions)
     if len(candidates) < 2:
         return _result(state, status="failed", reason="Fewer than two solution agents returned an answer",
@@ -250,18 +274,21 @@ async def execute_workflow(config: RunConfig, complete: Completion, *, mode="liv
 async def _execute_reviews(state: WorkflowState, complete: Completion, *, store=None) -> dict:
     config = state.config
     candidates = _candidates(state.solutions)
-    open_ballot(compile_config(config, [item["id"] for item in candidates]),
-                {item["id"] for item in candidates}, _eligible(config), state.id)
+    allowed = {item["id"] for item in candidates}
+    _run_ballot(config, state.id, allowed, opened_at=state.ballot_opened_at)
+    if state.deadline_passed():
+        return _finalize_reviews(state, store)
     call = _limited_calls(complete)
     review_input = _review_input(config, candidates)
-    allowed = {item["id"] for item in candidates}
-    results = await _gather_calls(*(_review(agent, review_input, allowed, call) for agent in config.reviewers))
-    for reviewed, choice in results:
+    results = await _gather_calls(*(_review(agent, review_input, allowed, call, deadline=state.ballot_deadline)
+                                    for agent in config.reviewers))
+    for reviewed, choice, submitted_at in results:
         state.reviews.append(reviewed)
         if choice is not None:
             state.choices[reviewed["id"]] = choice
+            state.review_times[reviewed["id"]] = submitted_at
     invalid_ids = [item["id"] for item in state.reviews if item["status"] == "invalid"]
-    if invalid_ids:
+    if invalid_ids and not state.deadline_passed():
         token = _save_continuation(state, store)
         return _result(state, status="awaiting_review_confirmation", reason="invalid_reviews", decision=None,
                        winner=None, continuation={"token": token, "reviewerIds": invalid_ids})
@@ -273,7 +300,7 @@ async def continue_workflow(state: WorkflowState, complete: Completion | None = 
     if state.continued:
         raise ContinuationError("This run continuation has already been used. Start a new run.")
     state.continued = True
-    if retry:
+    if retry and not state.deadline_passed():
         if complete is None:
             raise ValueError("A response source is required for retry")
         candidates = _candidates(state.solutions)
@@ -282,13 +309,15 @@ async def continue_workflow(state: WorkflowState, complete: Completion | None = 
         affected = {item["id"]: item for item in state.reviews if item["status"] == "invalid"
                     and len(item["attempts"]) == 1}
         call = _limited_calls(complete)
-        results = await _gather_calls(*(_review(agent, review_input, allowed, call, affected[agent.id])
+        results = await _gather_calls(*(_review(agent, review_input, allowed, call, affected[agent.id],
+                                               deadline=state.ballot_deadline)
             for agent in state.config.reviewers if agent.id in affected))
-        replacements = {reviewed["id"]: reviewed for reviewed, _ in results}
+        replacements = {reviewed["id"]: reviewed for reviewed, _, _ in results}
         state.reviews = [replacements.get(item["id"], item) for item in state.reviews]
-        for reviewed, choice in results:
+        for reviewed, choice, submitted_at in results:
             if choice is not None:
                 state.choices[reviewed["id"]] = choice
+                state.review_times[reviewed["id"]] = submitted_at
     return _finalize_reviews(state, store)
 
 
@@ -296,6 +325,8 @@ async def continue_run(token: str, request: ContinueRunRequest, *, store=None) -
     if not request.retry:
         return await continue_workflow(take_continuation(token, "live", store=store), retry=False, store=store)
     state = _load_continuation(token, "live", consume=False, store=store)
+    if state.deadline_passed():
+        return await continue_workflow(take_continuation(token, "live", store=store), retry=False, store=store)
     affected = {item["id"] for item in state.reviews if item["status"] == "invalid"}
     required = {agent.provider for agent in state.config.reviewers if agent.id in affected}
     keys = {provider: request.credentials[provider].get_secret_value() if provider in request.credentials else ""
@@ -319,8 +350,7 @@ async def rerun_reviews(token: str, request: RerunReviewsRequest, *, store=None,
     config = RunConfig.model_validate({**saved.config.model_dump(),
         "reviewers": [agent.model_dump() for agent in request.reviewers]})
     candidates = _candidates(saved.solutions)
-    open_ballot(compile_config(config, [item["id"] for item in candidates]),
-                {item["id"] for item in candidates}, _eligible(config), saved.id)
+    ballot = _run_ballot(config, saved.id, {item["id"] for item in candidates})
     keys = {provider: request.credentials[provider].get_secret_value() if provider in request.credentials else ""
             for provider in {agent.provider for agent in config.reviewers}}
     if complete is None:
@@ -330,6 +360,9 @@ async def rerun_reviews(token: str, request: RerunReviewsRequest, *, store=None,
     saved = take_continuation(token, "review_recovery", store=store)
     state = WorkflowState(saved.id, config, deepcopy(saved.solutions), [], {},
                           review_round=saved.review_round + 1)
+    if config.governancePolicy is not None:
+        state.ballot_opened_at = ballot.opened_at
+        state.ballot_deadline = ballot.deadline_at
     if complete is not None:
         return await _execute_reviews(state, complete, store=store)
     async with httpx.AsyncClient(timeout=90, trust_env=False) as client:

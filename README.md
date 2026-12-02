@@ -89,6 +89,14 @@ An incomplete review round also displays a **Partial decision**, including recei
 
 The governance engine evaluates a separate hypothetical closed snapshot from the available reviews. For provisional plurality only, its full-participation requirement is relaxed to one valid choice so the current unique leader can be shown. Majority still uses valid choices, excluding abstentions; absolute majority still uses the entire eligible reviewer panel, including missing reviewers and abstentions. Leader-driven selection still requires the designated leader's valid choice; advisory votes cannot replace it. Missing reviews are never invented as abstentions. The preview does not close or mutate the authoritative ballot, and hypothetical closure timestamps are not returned as real events.
 
+### Import a governance file
+
+In live mode, click **Upload governance file** next to the **Governance** dropdown and select a UTF-8 text file up to 32 KB containing one raw Governance DSL policy. You can use a WME text export that meets the ballot requirements below or try the [example for two solutions and three reviewers](fixtures/governance.txt). After validation, the app sets the solution count from the policy and adds any reviewer slots it needs. You can adjust the counts afterward. To run, the solution count must match the policy, and the reviewer panel must include every reviewer ID named in it. Select a preset from the dropdown to switch back.
+
+The engine accepts one standalone `MajorityPolicy`, `AbsoluteMajorityPolicy`, or `LeaderDrivenPolicy` with an `ElementList`. List consecutive solution IDs starting with `solution_1`, and use reviewer IDs directly in the participant list. Reviewers outside that list are advisory. The policy can set `MinParticipants`, a `Deadline`, and the applicable vote-share ratio. Relative deadlines start when the run begins, and calendar dates mean midnight UTC. A failed solution is removed from the ballot after generation. Review-only reruns keep the imported policy and start a fresh review round.
+
+Python and HTTP clients can use the same path by setting `strategy` to `imported` and passing the file contents as `governancePolicy` in the run configuration.
+
 ### Recover a failed review phase
 
 For live runs with at least two generated answers, a failed or invalid review that leaves no final winner exposes **Run reviews only** directly beside the original **Run** button. Choose replacement models or adjust the count in the existing **Reviewers** controls; use **Connections** to add a provider or update a key. Reviewer and connection changes preserve the saved answers. **Run reviews only** starts a new review round against those answers, while **Run** starts the entire chain with new answers.
@@ -290,6 +298,7 @@ HTTP clients can call the adapter directly. Bootstrap a session with `GET /api/s
 | `GET /api/session` | Same-origin request | Session cookie and `{ "csrfToken": "..." }` |
 | `DELETE /api/session` | Session cookie and CSRF header | Revokes the session and its pending retries |
 | `POST /api/models` | `{"provider": "openai", "key": "..."}` | `{"models": [...]}` only after successful validation |
+| `POST /api/governance/validate` | `{"governancePolicy": "..."}` with optional `solutionCount` and `reviewerCount` to validate an existing setup | Policy ID, eligible reviewer IDs, minimum participation, required solution count, and minimum reviewer panel size |
 | `POST /api/runs` | `{"config": {...}, "credentials": {"openai": "..."}}` | Run result, possibly awaiting a retry decision |
 | `POST /api/runs/{token}/continue` | `{"retry": true, "credentials": {"openai": "..."}}` | Finalized run result |
 | `POST /api/runs/{token}/reviews` | `{"reviewers": [{"id": "reviewer_1", "provider": "anthropic", "model": "..."}], "credentials": {"anthropic": "..."}}` | New review round using saved answers; use `reviewRecovery.token` from the previous result |

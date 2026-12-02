@@ -8,12 +8,20 @@ import ReviewerList from './ReviewerList'
 import DecisionDetails from './DecisionDetails'
 import PartialDecision from './PartialDecision'
 import { describeOutcome, outputName } from './result'
-import { createApiClient, initialProviders, offlineProviders, type Connection } from './api'
+import { createApiClient, initialProviders, offlineProviders, type Connection, type ValidatedGovernance } from './api'
 import { hasModelCatalog } from './modelCatalog'
 import { defaultOfflineScenario, offlineEnabled, offlineModels, offlineScenarios, type OfflineScenario } from './offline'
 const defaultCriteria = 'Choose the answer that best addresses the question. Assess accuracy, feasibility, relevant detail, and uncertainty. Explain your choice.'
 const presetAgents = (agents: OfflineScenario['config']['solutions']): Agent[] => agents.map(({ id, provider, model }) => ({ id, modelId: `${provider}:${model}` }))
 const presetModels = () => structuredClone(offlineModels.filter(model => model.provider === 'openai'))
+const maxPolicyBytes = 32_768
+
+function groupModels(models: Model[], providers: Connection[]) {
+  return providers.map(provider => ({ provider, models: models.filter(model => model.provider === provider.id) }))
+    .filter(group => group.models.length > 0)
+}
+
+type PolicyFile = { name: string; source: string; policy: ValidatedGovernance }
 
 function App() {
   const [offline] = useState(() => offlineEnabled(window.location.search))
@@ -24,12 +32,23 @@ function App() {
   const [prompt, setPrompt] = useState(offline ? scenario.config.prompt : '')
   const [criteria, setCriteria] = useState(offline ? scenario.config.criteria : '')
   const [models, setModels] = useState<Model[]>(() => offline ? presetModels() : [])
+  const connectedModels = useRef(models)
   const [solutions, setSolutions] = useState<Agent[]>(() => offline ? presetAgents(scenario.config.solutions) : resizeAgents([], 2, 'solution', []))
   const [reviewers, setReviewers] = useState<Agent[]>(() => offline ? presetAgents(scenario.config.reviewers) : resizeAgents([], 3, 'reviewer', []))
   const [strategy, setStrategy] = useState<Strategy>('plurality')
+  const [policyFile, setPolicyFile] = useState<PolicyFile | null>(null)
+  const [policyImportError, setPolicyImportError] = useState('')
+  const policySelection = useRef(0)
+  const policyFileInput = useRef<HTMLInputElement>(null)
+  const policySetupError = !policyFile ? ''
+    : solutions.length !== policyFile.policy.solutionCount ? `Set Solutions to ${policyFile.policy.solutionCount} agents to match the policy.`
+    : reviewers.length < policyFile.policy.minimumReviewerCount ? `Keep at least ${policyFile.policy.minimumReviewerCount} reviewer slots for the IDs in the policy.`
+    : ''
+  const importedPolicyReady = policyFile !== null && !policySetupError
   const [threshold, setThreshold] = useState('50')
   const [leaderId, setLeaderId] = useState('reviewer_1')
   const [providers, setProviders] = useState(offline ? offlineProviders : initialProviders)
+  const availableProviders = useRef(providers)
   const [credentials, setCredentials] = useState<Partial<Record<Provider, string>>>({})
   const [provider, setProvider] = useState<Provider>('openai')
   const [key, setKey] = useState('')
@@ -54,7 +73,10 @@ function App() {
   const resultHeading = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
-    api.health().then((data) => setProviders(data.providers)).catch(failure => {
+    api.health().then(({ providers }) => {
+      availableProviders.current = providers
+      setProviders(providers)
+    }).catch(failure => {
       if (offline) setError(`Engine demo unavailable: ${failure instanceof Error ? failure.message : 'Start the local Python API.'}`)
     })
   }, [api, offline])
@@ -62,7 +84,10 @@ function App() {
   useEffect(() => {
     const clearSession = () => {
       setCredentials({}); setKey(''); setPending(null); setResult(null)
-      setModels(offline ? presetModels() : [])
+      updateModels(offline ? presetModels() : [])
+      policySelection.current += 1
+      setPolicyFile(null); setPolicyImportError('')
+      setStrategy(current => current === 'imported' ? 'plurality' : current)
       setConnectionStatus('Session ended. Keys and results were cleared from this page.')
       setConnectionError(''); setPage('setup')
       window.history.replaceState(null, '', window.location.pathname + window.location.search)
@@ -116,6 +141,11 @@ function App() {
     setPage('result')
   }
   function backToSetup() { window.location.hash = ''; setPage('setup') }
+  function updateModels(next: Model[]) {
+    connectedModels.current = next
+    setModels(next)
+  }
+
   function loadScenario(next: OfflineScenario) {
     scenarioRef.current = next
     setScenario(next)
@@ -123,7 +153,7 @@ function App() {
     setCriteria(next.config.criteria)
     setSolutions(presetAgents(next.config.solutions))
     setReviewers(presetAgents(next.config.reviewers))
-    setModels(next.connectionError ? [] : presetModels())
+    updateModels(next.connectionError ? [] : presetModels())
     setCredentials({})
     setConnectionError(''); setConnectionStatus(''); setKey(''); setCopied(''); setTab('outcome')
     setStrategy(next.config.strategy)
@@ -136,6 +166,49 @@ function App() {
     const update = (agents: Agent[]) => agents.map((agent) => agent.id === id ? { ...agent, modelId } : agent)
     if (kind === 'solution') setSolutions(update)
     else setReviewers(update)
+  }
+
+  function choosePreset(preset: Strategy) {
+    policySelection.current += 1
+    setPolicyFile(null); setPolicyImportError('')
+    setStrategy(preset)
+    changed()
+  }
+
+  async function importPolicy(file: File) {
+    const selection = ++policySelection.current
+    changed()
+    setStrategy('imported')
+    setPolicyFile(null); setPolicyImportError('')
+    if (file.size > maxPolicyBytes) {
+      setPolicyImportError('The governance file must be 32 KB or smaller.')
+      return
+    }
+    let source: string
+    try {
+      source = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer())
+    } catch {
+      if (selection === policySelection.current) setPolicyImportError('Could not read the file. Save it as UTF-8 and try again.')
+      return
+    }
+    if (selection !== policySelection.current) return
+    if (!source.trim()) {
+      setPolicyImportError('The governance file is empty.')
+      return
+    }
+    try {
+      const policy = await api.validateGovernance(source)
+      if (selection !== policySelection.current) return
+      const defaultModels = groupModels(connectedModels.current, availableProviders.current)[0]?.models.slice(0, 1) ?? []
+      setSolutions(current => resizeAgents(current, policy.solutionCount, 'solution', defaultModels))
+      setReviewers(current => current.length >= policy.minimumReviewerCount ? current
+        : resizeAgents(current, policy.minimumReviewerCount, 'reviewer', defaultModels))
+      setPolicyFile({ name: file.name, source, policy })
+    } catch (failure) {
+      if (selection !== policySelection.current) return
+      const detail = failure instanceof Error ? failure.message : 'The policy could not be validated.'
+      setPolicyImportError(`${file.name}: ${detail}`)
+    }
   }
 
   function openConnections() {
@@ -159,7 +232,7 @@ function App() {
       const data = await api.models(provider, key.trim())
       if (!data.models.length) throw new Error('No available text models were found.')
       const nextModels = [...models.filter((model) => model.provider !== provider), ...data.models] as Model[]
-      setModels(nextModels)
+      updateModels(nextModels)
       if (!offline) setCredentials((current) => ({ ...current, [provider]: key.trim() }))
       const fill = (agents: Agent[]) => agents.map((agent, index) => ({
         ...agent, modelId: nextModels.some((model) => model.id === agent.modelId)
@@ -180,7 +253,7 @@ function App() {
 
   function disconnect(id: Provider) {
     const next = models.filter((model) => model.provider !== id)
-    setModels(next)
+    updateModels(next)
     setCredentials((current) => { const updated = { ...current }; delete updated[id]; return updated })
     const clear = (agents: Agent[]) => agents.map((agent) => ({ ...agent,
       modelId: next.some((model) => model.id === agent.modelId) ? agent.modelId : next[0]?.id ?? '' }))
@@ -194,12 +267,12 @@ function App() {
 
   async function run(event: FormEvent) {
     event.preventDefault()
-    if (busy) return
+    if (busy || (strategy === 'imported' && !importedPolicyReady)) return
     setError('')
     if (!prompt.trim()) { setError('Enter a prompt.'); promptField.current?.focus(); return }
     let config
     try { config = buildConfig(prompt, criteria, solutions, reviewers, models, { strategy,
-      ratio: threshold.trim() ? Number(threshold) / 100 : NaN, leaderId }) }
+      ratio: threshold.trim() ? Number(threshold) / 100 : NaN, leaderId, governancePolicy: policyFile?.source }) }
     catch (failure) { setError((failure as Error).message); return }
     setBusy(true)
     setResult(null)
@@ -331,12 +404,28 @@ function App() {
         </fieldset>
         <div className="run-bar"><div className="governance-fields">
           <div className="rule-field"><label htmlFor="governance">Governance</label>
-            <select id="governance" disabled={busy} value={strategy} onChange={event => { setStrategy(event.target.value as Strategy); changed() }} aria-describedby="policy-help">
-              <option value="plurality">Most votes (plurality)</option>
-              <option value="majority">Majority</option>
-              <option value="absolute_majority">Absolute majority</option>
-              <option value="leader_driven">Leader-driven</option>
-            </select>
+            <div className="governance-choices">
+              <select id="governance" disabled={busy} value={strategy === 'imported' ? '' : strategy}
+                onChange={event => choosePreset(event.currentTarget.value as Strategy)} aria-describedby="policy-help">
+                {strategy === 'imported' && <option value="" disabled>Choose a preset</option>}
+                <option value="plurality">Most votes (plurality)</option>
+                <option value="majority">Majority</option>
+                <option value="absolute_majority">Absolute majority</option>
+                <option value="leader_driven">Leader-driven</option>
+              </select>
+              {!offline && <div className="governance-upload">
+                <span>or</span>
+                <button className="plain-button" type="button" disabled={busy} onClick={() => policyFileInput.current?.click()}>
+                  Upload governance file
+                </button>
+                <input ref={policyFileInput} type="file" disabled={busy} hidden
+                  onChange={event => {
+                    const file = event.currentTarget.files?.[0]
+                    event.currentTarget.value = ''
+                    if (file) void importPolicy(file)
+                  }} />
+              </div>}
+            </div>
           </div>
           {(strategy === 'majority' || strategy === 'absolute_majority') && <div className="rule-field">
             <label htmlFor="threshold">Threshold (%)</label><input id="threshold" type="number" min="0" max="100" step="any" disabled={busy} value={threshold}
@@ -348,7 +437,15 @@ function App() {
             </select>
           </div>}
         </div><RunActions busy={busy} running={running} pending={!!pending} reviewOnlyRunning={reviewOnlyRunning}
-          canReviewOnly={!offline && !!result?.reviewRecovery} onReviewOnly={runReviewsFromSetup} /></div>
+          runDisabled={strategy === 'imported' && !importedPolicyReady}
+          canReviewOnly={!offline && !!result?.reviewRecovery && (strategy !== 'imported' || importedPolicyReady)}
+          onReviewOnly={runReviewsFromSetup} /></div>
+        {strategy === 'imported' && <div className="policy-import">
+          {policyImportError ? <p className="error-text" role="alert">{policyImportError}</p>
+            : !policyFile ? <p className="policy-help" role="status">Validating governance file…</p>
+            : policySetupError ? <p className="error-text" role="alert">{policySetupError}</p>
+            : <p className="policy-help" role="status">Using {policyFile.name}. Policy {policyFile.policy.policyId} has {policyFile.policy.reviewerIds.length} eligible reviewers and requires at least {policyFile.policy.minimumParticipants} valid choices.</p>}
+        </div>}
         {!offline && result?.reviewRecovery && <p className="policy-help">Run starts new answers and reviews. Run reviews only uses the saved answers and the reviewer selections above. You can change reviewers or connections without losing the saved answers; the original prompt, criteria, and governance rule stay fixed.</p>}
         {!offline && result?.status === 'incomplete' && !result.reviewRecovery && <p className="policy-help">This result has no saved-answer recovery token. Restart the backend and start a new run to enable partial decisions and review-only reruns.</p>}
         <p id="policy-help" className="policy-help">{strategy === 'plurality'
@@ -357,6 +454,8 @@ function App() {
           ? 'The answer with the most votes must exceed the threshold among reviewers who choose an answer. Abstentions are excluded. Ties have no winner.'
           : strategy === 'absolute_majority'
           ? 'The answer with the most votes must exceed the threshold among all reviewers, including those who abstain. Ties have no winner.'
+          : strategy === 'imported'
+          ? 'Choose a text file containing only the Governance DSL code for one policy. List consecutive solution IDs starting at solution_1 and refer to reviewers by ID. The file sets the solution count and adds any reviewer slots it needs.'
           : 'The selected leader chooses the winning answer. Other reviews are advisory. Without a valid choice from the leader, no winner is selected.'}</p>
         {busy && <p className="run-status" role="status">{pending ? 'Waiting for your reviewer retry decision.' : reviewOnlyRunning ? 'Reviewing saved answers; solution agents are not running…' : result?.continuation ? 'Finalizing reviewer results...' : offline ? 'Evaluating artificial responses with the governance engine...' : 'Generating answers and reviewer choices...'}</p>}
         {error && <p className="error-text" role="alert">{error}</p>}
@@ -431,6 +530,7 @@ function AgentGroup({ kind, title, agents, models, providers, onCount, onModel }
   kind: 'solution' | 'reviewer'; title: string; agents: Agent[]; models: Model[]; providers: Connection[];
   onCount: (count: number) => void; onModel: (kind: 'solution' | 'reviewer', id: string, modelId: string) => void;
 }) {
+  const groups = groupModels(models, providers)
   return <section className="agent-group" aria-label={title}><div className="group-heading"><h2>{kind === 'solution' ? <MessagesSquare size={16} /> : <ShieldCheck size={16} />}{title}</h2><div className="count-field">
     <label htmlFor={`${kind}-count`}>Agents</label><select id={`${kind}-count`} value={agents.length} onChange={(event) => onCount(Number(event.target.value))}>
       {(kind === 'solution' ? [2, 3, 4, 5, 6, 7, 8, 9] : [1, 2, 3, 4, 5, 6, 7, 8, 9]).map((count) => <option key={count}>{count}</option>)}</select></div></div>
@@ -439,8 +539,8 @@ function AgentGroup({ kind, title, agents, models, providers, onCount, onModel }
       <select id={`${agent.id}-model`} value={agent.modelId} title={models.find((model) => model.id === agent.modelId)?.name}
         disabled={!models.length} onChange={(event) => onModel(kind, agent.id, event.target.value)}>
         {!models.length && <option value="">No connected models</option>}
-        {providers.filter((provider) => models.some((model) => model.provider === provider.id)).map((provider) =>
-          <optgroup key={provider.id} label={provider.name}>{models.filter((model) => model.provider === provider.id).map((model) =>
+        {groups.map(({ provider, models }) =>
+          <optgroup key={provider.id} label={provider.name}>{models.map((model) =>
             <option key={model.id} value={model.id}>{model.name}</option>)}</optgroup>)}
       </select></div>)}</div></section>
 }

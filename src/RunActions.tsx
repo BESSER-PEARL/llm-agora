@@ -1,11 +1,11 @@
 import { LoaderCircle, Play, ShieldCheck } from 'lucide-react'
 
-export default function RunActions({ busy, running, pending, reviewOnlyRunning, canReviewOnly, onReviewOnly }: {
+export default function RunActions({ busy, running, pending, reviewOnlyRunning, canReviewOnly, onReviewOnly, runDisabled }: {
   busy: boolean; running: boolean; pending: boolean; reviewOnlyRunning: boolean;
-  canReviewOnly: boolean; onReviewOnly: () => void;
+  canReviewOnly: boolean; onReviewOnly: () => void; runDisabled?: boolean;
 }) {
   return <div className="run-actions">
-    <button className="primary-button" type="submit" disabled={busy} title="Generate new answers and run reviews">
+    <button className="primary-button" type="submit" disabled={busy || runDisabled} title="Generate new answers and run reviews">
       {running && !reviewOnlyRunning ? <LoaderCircle className="spin" size={17} /> : <Play size={16} />}
       {pending ? 'Waiting for decision' : running && !reviewOnlyRunning ? 'Running' : 'Run'}
     </button>

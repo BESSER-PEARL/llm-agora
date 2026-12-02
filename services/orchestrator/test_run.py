@@ -4,6 +4,8 @@ import json
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from threading import Event
 from unittest.mock import AsyncMock
 
@@ -11,7 +13,7 @@ import httpx
 import pytest
 from services.orchestrator.testing import SessionClient as TestClient
 
-from confident_answers import store
+from confident_answers import engine_bridge, run, store
 from services.orchestrator import providers
 from services.orchestrator.models import RunConfig
 from services.orchestrator.policy_compiler import compile_config
@@ -60,6 +62,134 @@ def fake_run(monkeypatch, choices, failed_solutions=()):
 
 def choice(candidate):
     return {"candidateId": candidate, "rationale": "Best fit for the criteria"}
+
+
+def imported_policy():
+    return (Path(__file__).resolve().parents[2] / "fixtures/governance.txt").read_text(encoding="utf-8")
+
+
+def imported_run(source, *, solutions=2, reviewers=3):
+    body = payload(solutions, reviewers)
+    body["config"].update(strategy="imported", governancePolicy=source)
+    return body
+
+
+@pytest.mark.parametrize("prefix", ["", "\ufeff"], ids=["raw", "utf8-bom"])
+def test_imported_governance_controls_the_ballot(monkeypatch, prefix):
+    source = prefix + imported_policy()
+    calls = fake_run(monkeypatch, [choice("solution_2"), choice(None), choice(None)])
+    validation = client.post("/api/governance/validate", json={
+        "governancePolicy": source, "solutionCount": 2, "reviewerCount": 3,
+    })
+    assert validation.status_code == 200, validation.text
+    assert validation.json() == {"policyId": "review_answers", "minimumParticipants": 2,
+                                 "reviewerIds": ["reviewer_1", "reviewer_2", "reviewer_3"],
+                                 "solutionCount": 2, "minimumReviewerCount": 3}
+    assert not calls
+
+    response = client.post("/api/runs", json=imported_run(source))
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["decision"]["policy_id"] == "review_answers"
+    assert result["reason"] == "insufficient_participation"
+    assert result["winner"] is None
+    assert all("review_answers" not in prompt for _, prompt, _ in calls)
+
+
+def test_governance_validation_infers_solution_count_and_required_reviewer_slots():
+    source = imported_policy().replace("reviewer_3", "reviewer_5").replace(
+        "Participant list: reviewer_1, reviewer_2, reviewer_5", "Participant list: reviewer_2, reviewer_5")
+    response = client.post("/api/governance/validate", json={"governancePolicy": source})
+    assert response.status_code == 200, response.text
+    assert response.json() == {"policyId": "review_answers", "reviewerIds": ["reviewer_2", "reviewer_5"],
+                               "minimumParticipants": 2, "solutionCount": 2, "minimumReviewerCount": 5}
+    incompatible = client.post("/api/governance/validate", json={"governancePolicy": source, "reviewerCount": 4})
+    assert incompatible.status_code == 400
+
+
+@pytest.mark.parametrize(("old_id", "new_id", "detail"), [
+    ("solution_2", "solution_3", "consecutive solution IDs"),
+    ("reviewer_3", "reviewer_10", "reviewer_1 through reviewer_9"),
+])
+def test_governance_validation_requires_agent_ids_the_web_app_can_configure(old_id, new_id, detail):
+    source = imported_policy().replace(old_id, new_id)
+    response = client.post("/api/governance/validate", json={"governancePolicy": source})
+    assert response.status_code == 400, response.text
+    assert detail in response.json()["detail"]
+
+
+@pytest.mark.parametrize(("change", "error"), [
+    (lambda source: source.replace("ratio: 0.6", "ratio: x"), "line 14"),
+    (lambda source: source.replace("ElementList: solution_1, solution_2", "BooleanDecision"), "ElementList"),
+    (lambda source: source.replace("ElementList: solution_1, solution_2", "ElementList: solution_1"), "configured solution IDs"),
+    (lambda source: source.replace("ElementList: solution_1, solution_2", "ElementList: solution_1, solution_2, solution_1"), "only once"),
+    (lambda source: f"```govdsl\n{source}```\n", "Governance DSL syntax error at line 1"),
+    (lambda source: source + source[source.index("MajorityPolicy"):], "one standalone decision policy"),
+])
+def test_invalid_governance_is_rejected_before_provider_calls(monkeypatch, change, error):
+    calls = fake_run(monkeypatch, [])
+    source = change(imported_policy())
+    validation = client.post("/api/governance/validate", json={
+        "governancePolicy": source, "solutionCount": 2, "reviewerCount": 3,
+    })
+    response = client.post("/api/runs", json=imported_run(source))
+    for rejected in (validation, response):
+        assert rejected.status_code == 400, rejected.text
+        assert error in rejected.json()["detail"]
+    assert not calls
+
+
+def test_imported_policy_survives_candidate_failure_and_review_recovery(monkeypatch):
+    source = imported_policy().replace("(Agent) solution_2,", "(Agent) solution_2, (Agent) solution_3,").replace(
+        "ElementList: solution_1, solution_2", "ElementList: solution_1, solution_2, solution_3")
+    fake_run(monkeypatch, [choice("solution_2"), choice("solution_2"), providers.ProviderError("Unavailable")],
+             failed_solutions={"solution-3"})
+    body = imported_run(source, solutions=3)
+    response = client.post("/api/runs", json=body)
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["status"] == "incomplete"
+    assert result["partialDecision"]["winner"]["id"] == "solution_2"
+    assert set(result["decision"]["counts"]) == {"solution_1", "solution_2"}
+    path = f"/api/runs/{result['reviewRecovery']['token']}/reviews"
+    assert client.post(path, json={"reviewers": body["config"]["reviewers"][:2]}).status_code == 400
+    calls = fake_run(monkeypatch, [choice("solution_2"), choice("solution_2"), choice("solution_1")])
+    rerun = client.post(path, json={"reviewers": body["config"]["reviewers"], "credentials": body["credentials"]})
+    assert rerun.status_code == 200, rerun.text
+    recovered = rerun.json()
+    assert recovered["winner"]["id"] == "solution_2"
+    assert recovered["decision"]["policy_id"] == "review_answers"
+    assert len(calls) == 3 and all(model.startswith("reviewer-") for model, _, _ in calls)
+
+
+def test_imported_deadline_excludes_late_reviews(monkeypatch):
+    start = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    now = start
+
+    class Clock:
+        @staticmethod
+        def now(tz):
+            return now.astimezone(tz)
+
+    async def complete(http, provider, model, key, prompt, instructions, *, reviewer=False):
+        nonlocal now
+        if not reviewer:
+            return f"Answer from {model}"
+        if model == "reviewer-3":
+            now = start + timedelta(days=1, seconds=1)
+        return json.dumps(choice("solution_2"))
+
+    monkeypatch.setattr(run, "datetime", Clock)
+    monkeypatch.setattr(engine_bridge, "datetime", Clock)
+    monkeypatch.setattr(providers, "complete", complete)
+    source = imported_policy().replace("MinParticipants: 2", "Deadline: 1 days\n        MinParticipants: 2")
+    response = client.post("/api/runs", json=imported_run(source))
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["decision"]["closure_reason"] == "deadline"
+    assert result["decision"]["missing_reviewer_ids"] == ["reviewer_3"]
+    assert result["winner"]["id"] == "solution_2"
+    assert result["reviews"][2]["error"] == "Review arrived after the governance deadline"
 
 
 def decline_if_requested(result):

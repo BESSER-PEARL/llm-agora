@@ -11,12 +11,20 @@ export const initialProviders: Connection[] = [
 ]
 export const offlineProviders = initialProviders.map(item => ({ ...item, name: `${item.name} · Demo`, keyRequired: false }))
 type Health = { providers: Connection[]; engine?: { available: boolean; version: string | null } }
+export type ValidatedGovernance = {
+  policyId: string
+  reviewerIds: string[]
+  minimumParticipants: number
+  solutionCount: number
+  minimumReviewerCount: number
+}
 export type ApiClient = {
   health: () => Promise<Health>
   models: (provider: Provider, key: string) => Promise<{ models: Model[] }>
   run: (config: RunConfig, credentials: Partial<Record<Provider, string>>) => Promise<RunResult>
   continueRun: (pending: RunResult, retry: boolean, credentials: Partial<Record<Provider, string>>) => Promise<RunResult>
   endSession: () => Promise<void>
+  validateGovernance: (governancePolicy: string) => Promise<ValidatedGovernance>
   rerunReviews: (previous: RunResult, reviewers: AgentConfig[], credentials: Partial<Record<Provider, string>>) => Promise<RunResult>
 }
 function sessionEnded() {
@@ -65,8 +73,11 @@ function continueRun(request: ReturnType<typeof createRequester>['request'], off
 // never fall back to authored outcomes or the live-provider endpoint.
 export function createApiClient(offline: boolean, getScenario: () => OfflineScenario = () => defaultOfflineScenario): ApiClient {
   const { request, endSession } = createRequester()
+  const validateGovernance: ApiClient['validateGovernance'] = governancePolicy =>
+    request('/api/governance/validate', { governancePolicy })
   if (offline) return {
     endSession,
+    validateGovernance,
     health: async () => {
       const data = await request<Health>('/api/health')
       if (!data.engine?.available) throw new Error('The local governance engine is unavailable. Check the Python API installation.')
@@ -93,6 +104,7 @@ export function createApiClient(offline: boolean, getScenario: () => OfflineScen
   }
   return {
     endSession,
+    validateGovernance,
     health: () => request<Health>('/api/health'),
     models: async (provider, key) => {
       const connection = initialProviders.find(item => item.id === provider)!

@@ -4,6 +4,8 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, m
 
 Provider = Literal["openai", "anthropic", "ollama", "litellm", "commandcode"]
 DEFAULT_CRITERIA = "Choose the answer that best addresses the question. Assess accuracy, feasibility, relevant detail, and uncertainty. Explain your choice. Do not claim that URLs or facts were verified unless verification evidence is supplied."
+MAX_POLICY_SIZE = 32_768
+MAX_WEB_AGENTS = 9
 
 class AgentConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -18,9 +20,10 @@ class RunConfig(BaseModel):
     criteria: str = Field(default="", max_length=4000)
     solutions: list[AgentConfig] = Field(min_length=2)
     reviewers: list[AgentConfig] = Field(min_length=1)
-    strategy: Literal["plurality", "majority", "absolute_majority", "leader_driven"] = "plurality"
+    strategy: Literal["plurality", "majority", "absolute_majority", "leader_driven", "imported"] = "plurality"
     ratio: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False, strict=True)
     leaderId: str | None = None
+    governancePolicy: str | None = Field(default=None, min_length=1, max_length=MAX_POLICY_SIZE)
 
     @field_validator("prompt", "criteria")
     @classmethod
@@ -34,6 +37,8 @@ class RunConfig(BaseModel):
         for kind, group in (("solution", self.solutions), ("reviewer", self.reviewers)):
             if [agent.id for agent in group] != [f"{kind}_{index + 1}" for index in range(len(group))]:
                 raise ValueError(f"Invalid {kind} IDs")
+        if (self.strategy == "imported") != (self.governancePolicy is not None):
+            raise ValueError("Supply a governance file when using imported governance")
         if self.strategy in ("majority", "absolute_majority"):
             if self.ratio is None:
                 self.ratio = 0.5
@@ -47,6 +52,12 @@ class RunConfig(BaseModel):
         elif self.leaderId is not None:
             raise ValueError("Leader is only valid for leader-driven governance")
         return self
+
+class GovernanceValidationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    governancePolicy: str = Field(min_length=1, max_length=MAX_POLICY_SIZE)
+    solutionCount: int | None = Field(default=None, ge=2, le=MAX_WEB_AGENTS, strict=True)
+    reviewerCount: int | None = Field(default=None, ge=1, le=MAX_WEB_AGENTS, strict=True)
 
 class RunRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")

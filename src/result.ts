@@ -79,6 +79,10 @@ export function explainWinner(result: RunResult): string {
   if (result.config.strategy === 'plurality') {
     return `${name} received the most votes: ${count} of ${decision.valid_vote_count}.`
   }
+  if (result.config.strategy === 'imported') {
+    const policy = decision.policy_id ? ` ${decision.policy_id}` : ''
+    return `${name} was selected under the imported policy${policy}. It received ${count} of ${decision.valid_vote_count} valid votes.`
+  }
   const absolute = result.config.strategy === 'absolute_majority'
   const total = absolute ? decision.eligible_reviewer_ids.length : decision.valid_vote_count
   const denominator = absolute ? 'eligible reviewers' : 'valid votes'

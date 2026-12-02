@@ -9,6 +9,7 @@ export default function DecisionDetails({ result }: { result: RunResult }) {
   return <div className="decision-overview">
     <div className="decision-summary"><span>{decision.valid_vote_count} valid choices / minimum {decision.minimum_participants}</span>
       <span>{describeClosure(decision)}</span></div>
+    {result.config.strategy === 'imported' && <p className="ballot-note">Imported policy {decision.policy_id}</p>}
     <dl className="ballot-participation">
       <div><dt>Missing reviews</dt><dd>{reviewerNames(decision.missing_reviewer_ids)}</dd></div>
       <div><dt>Abstentions</dt><dd>{reviewerNames(decision.abstained_reviewer_ids)}</dd></div>
