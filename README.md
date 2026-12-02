@@ -1,10 +1,12 @@
 # LLM Agora
 
-LLM Agora is a local demonstrator for exploring how governance policies select among answers written by LLM agents.
+LLM Agora is a demonstrator for exploring how governance policies select among answers written by LLM agents.
 Solution agents answer the same prompt independently, and reviewers choose a candidate or abstain.
 The app translates the policy settings into [Governance DSL](https://github.com/BESSER-PEARL/governanceDSL), and the [Governance Decision Engine](https://github.com/BESSER-PEARL/GovernanceDecisionEngine) evaluates the ballot.
 You can inspect the candidate answers, the reviewers’ choices, and the decision.
 When a candidate wins, the app returns its original answer.
+
+Try [LLM Agora online](https://llm-agora.besser-pearl.org/).
 
 The app uses a [React/TypeScript frontend](src/), a [Python/FastAPI HTTP adapter](services/orchestrator/), and the reusable [confident_answers Python package](confident_answers/). The Python package runs independently of the website.
 
