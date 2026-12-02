@@ -7,7 +7,7 @@ authors:
     family-names: Ait Fonollà
   - given-names: Jordi
     family-names: Cabot
-repository-code: "https://github.com/ademait/web-governance-llm"
+repository-code: "https://github.com/BESSER-PEARL/llm-agora"
 preferred-citation:
   type: article
   title: "A Framework for Defining and Enforcing Governance Policies in Human-Agent Software Development"

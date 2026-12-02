@@ -20,6 +20,10 @@ dependencies = [
 server = ["fastapi==0.116.2", "uvicorn>=0.30,<1"]
 test = ["pytest~=8.4.2"]
 
+[project.urls]
+Source = "https://github.com/BESSER-PEARL/llm-agora"
+Issues = "https://github.com/BESSER-PEARL/llm-agora/issues"
+
 [tool.setuptools.packages.find]
 include = ["confident_answers*"]
 
