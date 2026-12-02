@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,8 @@ name = "confident-answers"
 version = "0.1.0"
 description = "Independent LLM answers, blinded reviews, and governance-based selection"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE.md"]
 requires-python = ">=3.12"
 dependencies = [
   "pydantic>=2.9,<3", "httpx==0.28.1", "governancedsl==0.1.2",
