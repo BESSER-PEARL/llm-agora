@@ -1,6 +1,6 @@
-# Confident answers
+# LLM Agora
 
-Confident Answers is a local demonstrator for exploring how governance policies select among answers written by LLM agents.
+LLM Agora is a local demonstrator for exploring how governance policies select among answers written by LLM agents.
 Solution agents answer the same prompt independently, and reviewers choose a candidate or abstain.
 The app translates the policy settings into [Governance DSL](https://github.com/BESSER-PEARL/governanceDSL), and the [Governance Decision Engine](https://github.com/BESSER-PEARL/GovernanceDecisionEngine) evaluates the ballot.
 You can inspect the candidate answers, the reviewers’ choices, and the decision.
@@ -13,8 +13,11 @@ The app uses a [React/TypeScript frontend](src/), a [Python/FastAPI HTTP adapter
 Use Python 3.12 and Node.js 20.19+ or 22.12+. After cloning the repository, run all commands from its root directory.
 
 ```sh
+python --version
 python -m venv .venv
 ```
+
+On Windows, use `py -3.12 -m venv .venv` if `python` selects a different version.
 
 Activate the environment:
 
@@ -38,16 +41,6 @@ npm run dev
 
 Open the address printed by Vite, normally [http://127.0.0.1:5173/](http://127.0.0.1:5173/). Press Ctrl+C to stop both servers. The launcher uses the repository's `.venv` automatically when present; otherwise it uses Python from your PATH (activate your Conda environment first if using Conda). If either server exits, the other is stopped too.
 
-Development mode accepts loopback callers. To run the servers separately, use `python -m uvicorn services.orchestrator.server:app --host 127.0.0.1 --port 8000` in an activated Python environment and `npm run dev:frontend` in another terminal.
-
-## Try the offline demo
-
-Use `npm run dev:offline` instead of `npm run dev` to start both servers and open `/?offline=1`. When running the servers separately, open `/?offline=1` on the Vite address. After dependency installation, no internet access, model services, or API keys are needed.
-
-Choose a scenario and click **Run** to inspect the result. **Reload preset** restores the scenario inputs; **Exit demo** returns to live mode.
-
-Presets supply artificial answers and reviews; the real governance engine calculates outcomes. They cover all four policies, ties, abstentions, thresholds, missing reviews, and generation failures. Separate presets simulate connection and request errors. Demo inputs are in [fixtures/demo/scenarios.json](fixtures/demo/scenarios.json); tests compare engine results with [expected outcomes](fixtures/demo/expected-results.json).
-
 ## Run with models
 
 1. Open **Connections** and configure one or more providers.
@@ -68,9 +61,19 @@ Command Code connects to `https://api.commandcode.ai/provider/v1` using Bearer a
 
 API keys stay in browser memory until a request needs them, pass through the backend to the matching provider, and are not saved in browser storage, run results, continuation state, or application logs. Refreshing disconnects providers. **End session** also revokes the browser session and its pending retries. Provider and proxy logging policies apply to requests sent to them.
 
+## Try the offline demo
+
+Use `npm run dev:offline` instead of `npm run dev` to start both servers and open `/?offline=1`. When running the servers separately, open `/?offline=1` on the Vite address. After dependency installation, no internet access, model services, or API keys are needed.
+
+Choose a scenario and click **Run** to inspect the result. In **Plurality: below half**, Answer 2 wins with two of five valid votes. **Reload preset** restores the scenario inputs; **Exit demo** returns to live mode.
+
+Presets supply artificial answers and reviews; the real governance engine calculates outcomes. They cover all four policies, ties, abstentions, thresholds, missing reviews, and generation failures. Separate presets simulate connection and request errors. Demo inputs are in [fixtures/demo/scenarios.json](fixtures/demo/scenarios.json); tests compare engine results with [expected outcomes](fixtures/demo/expected-results.json).
+
 ## Governance behavior
 
 Only successful solution answers enter the ballot; at least two are required. Reviewers receive candidate IDs and answer text, without provider identities or other reviewers' choices. The engine owns all counting and winner selection.
+
+**Built-in presets**
 
 | Policy | Selection rule |
 | --- | --- |
@@ -87,7 +90,7 @@ Results distinguish **Answer generation failed**, **Review incomplete** (the eng
 
 An incomplete review round also displays a **Partial decision**, including received vote counts, missing reviewers, and the provisional answer when one can be selected. This is explicitly provisional: the authoritative ballot remains pending, and the final `winner` stays `null`. A tie, insufficient votes, or an unmet threshold is shown as no provisional selection. Computing this preview makes no model calls.
 
-The governance engine evaluates a separate hypothetical closed snapshot from the available reviews. For provisional plurality only, its full-participation requirement is relaxed to one valid choice so the current unique leader can be shown. Majority still uses valid choices, excluding abstentions; absolute majority still uses the entire eligible reviewer panel, including missing reviewers and abstentions. Leader-driven selection still requires the designated leader's valid choice; advisory votes cannot replace it. Missing reviews are never invented as abstentions. The preview does not close or mutate the authoritative ballot, and hypothetical closure timestamps are not returned as real events.
+The governance engine evaluates a separate hypothetical closed snapshot from the available reviews. For the built-in plurality preset only, the full-participation requirement is relaxed to one valid choice so the current unique leader can be shown. Majority still uses valid choices, excluding abstentions; absolute majority still uses the entire eligible reviewer panel, including missing reviewers and abstentions. Leader-driven selection still requires the designated leader's valid choice; advisory votes cannot replace it. Missing reviews are never invented as abstentions. The preview does not close or mutate the authoritative ballot, and hypothetical closure timestamps are not returned as real events.
 
 ### Import a governance file
 
@@ -116,245 +119,7 @@ There are two integration options:
 
 Both paths use the same provider adapters, reviewer validation, policy compiler, and governance engine. The API chooses among the original successful answers; it does not synthesize a new answer from them.
 
-### Install the Python library
-
-The distribution is named `confident-answers`; the import is `confident_answers`. It is built from this repository, not assumed to be published on PyPI. The required engine version is currently supplied as a separate wheel in `packages/`.
-
-From **your other project's activated Python environment**, install the engine wheel and this repository using absolute paths:
-
-```powershell
-python -m pip install "C:/repos/web-governance-llm/packages/besser_governance_engine-1.1.0.dev1-py3-none-any.whl"
-python -m pip install "C:/repos/web-governance-llm"
-```
-
-On macOS/Linux, substitute the absolute path to your checkout. Use `pip install -e /path/to/web-governance-llm` for an editable development installation. After installation, imports work from any directory; you do not need to copy `services/`, `config/`, or the demo fixtures. Model catalogs are included in the Python package.
-
-To distribute a built wheel, run this from the repository root:
-
-```sh
-python -m pip wheel . --no-deps --wheel-dir .artifacts/wheels
-```
-
-Deliver the resulting `confident_answers-0.1.0-py3-none-any.whl` together with `packages/besser_governance_engine-1.1.0.dev1-py3-none-any.whl`. Install both in the consuming environment:
-
-```sh
-python -m pip install /path/to/besser_governance_engine-1.1.0.dev1-py3-none-any.whl /path/to/confident_answers-0.1.0-py3-none-any.whl
-```
-
-Pip installs the remaining declared dependencies. An entirely offline installation also needs wheels for those dependencies. The library does not require FastAPI or Uvicorn. The `server` and `test` extras supply dependencies for developing/running this repository's HTTP adapter and tests; the adapter and demo fixtures themselves remain in the checkout.
-
-### Run from Python
-
-Use the public exports from `confident_answers`; imports under `services.orchestrator` are legacy compatibility paths. This complete example validates an OpenAI key, uses a catalog model, runs two solution agents and a reviewer, and explicitly declines a retry if a reviewer returns invalid JSON:
-
-```python
-import asyncio
-import os
-
-from confident_answers import AgentConfig, ConfidentAnswers, RunConfig
-
-
-async def main():
-    async with ConfidentAnswers(
-        credentials={"openai": os.environ["OPENAI_API_KEY"]}
-    ) as client:
-        models = await client.validate_provider("openai")
-        model = models[0].model  # Choose a model your account can use.
-        config = RunConfig(
-            prompt="What storage format should a small reporting application use?",
-            criteria="Prefer maintainability and explain tradeoffs.",
-            solutions=[
-                AgentConfig(id="solution_1", provider="openai", model=model),
-                AgentConfig(id="solution_2", provider="openai", model=model),
-            ],
-            reviewers=[
-                AgentConfig(id="reviewer_1", provider="openai", model=model),
-            ],
-            strategy="majority",
-            ratio=0.5,
-        )
-        result = await client.run(config)
-
-        if result.needs_confirmation:
-            # The host application decides whether to authorize a paid retry.
-            result = await client.continue_run(result.token, retry=False)
-
-        if result.answer is not None:
-            print(result.answer)
-        else:
-            print(result.status, result.reason)
-        print(result.model_dump_json(indent=2, exclude_unset=True))
-
-
-asyncio.run(main())
-```
-
-In an existing async application or notebook, call `await main()` instead of starting another event loop. Two agents may use the same model, or different models/providers. They still produce independent responses. Hosted generation and approved retries can incur provider charges.
-
-### Client methods and configuration
-
-| API | Behavior |
-| --- | --- |
-| `ConfidentAnswers(credentials=...)` | Copies provider keys into memory as secret values. It makes no network calls at construction. |
-| `await client.validate_provider(provider)` | Checks the configured key and returns `list[ModelInfo]` without text generation. OpenAI/Anthropic use authenticated model-list endpoints; Command Code uses its identity endpoint before fetching the public catalog. Local providers use model discovery. |
-| `await client.validate_provider(provider, key="...")` | Validates a replacement key and saves it only after successful validation/discovery. A failed replacement preserves the previous key. |
-| `await client.run(config)` | Accepts `RunConfig` or a matching dictionary; returns `RunResult`. This does not automatically repeat the setup validation call. |
-| `await client.continue_run(token, retry=True)` | Retries only invalid completed reviews once, preserving successful answers and valid reviews. |
-| `await client.continue_run(token, retry=False)` | Finalizes the run without retrying invalid reviews. |
-| `await client.rerun_reviews(token, reviewers=[...])` | Uses a `reviewRecovery.token` to start a new reviewer panel against saved answers after an unsuccessful review round. Requires only the new reviewers' credentials. |
-| `await client.aclose()` | Clears retained keys and pending retry state. Called automatically when leaving `async with`. Do this after in-flight work has finished. |
-
-Provider identifiers are `openai`, `anthropic`, `commandcode`, `ollama`, and `litellm`. Hosted providers require their own API keys; local Ollama/LiteLLM keys are optional. `OLLAMA_BASE_URL` and `LITELLM_BASE_URL` must be set **before importing the package**, because provider URLs are initialized at import time. Credentials are explicit; the library does not read provider-key environment variables automatically.
-
-The Python library and HTTP API accept any number of solution agents and reviewers, with minimums of two solutions and one reviewer. Only the website caps each group at nine. IDs must remain sequential (`solution_1`, `solution_2`, …, `solution_10`, … and `reviewer_1`, …). The prompt must be nonempty and at most 20,000 characters; optional criteria allow up to 4,000 characters. Policies are `plurality`, `majority`, `absolute_majority`, and `leader_driven`. For threshold policies, `ratio` is between 0 and 1; for leader-driven selection, set `leaderId` to an existing reviewer ID. See **Governance behavior** above for exact counting rules. Execution still limits concurrent model calls to five per run, scheduling additional agents as slots become available; this does not limit the number of configured agents. Provider context limits and available memory still apply to large runs.
-
-Validation confirms that the credential is accepted by the validation endpoint. It does not guarantee generation permissions, credit availability, or access to every catalog model. A restricted key must permit the validation endpoint as well as the generation endpoint you intend to use.
-
-### Results, errors, and retries
-
-`RunResult` is a Pydantic model. Its useful fields and helpers are:
-
-| Field/helper | Meaning |
-| --- | --- |
-| `answer` | Winning answer text, or `None` if no winner was selected. |
-| `winner` | Typed `AgentOutput` for the winning solution, or `None`. |
-| `solutions`, `reviews` | Agent outputs, statuses, reviewer choices, and attempt metadata. |
-| `status`, `reason` | Overall outcome and explanation; do not assume every run selects a winner. |
-| `decision` | The engine's decision dictionary, including counts and missing/abstaining reviewer IDs; `None` before evaluation or after generation failure. |
-| `needs_confirmation`, `token` | Whether invalid reviewer output awaits your decision, and the token for continuing it. |
-| `reviewRecovery`, `reviewRound` | Recovery token for reconfiguring a failed review round, when available, and the current review round (starting at 1). |
-| `partialDecision` | For an incomplete ballot: provisional `status`, `reason`, `winner`, `counts`, `validVoteCount`, `missingReviewerIds`, and `abstainedReviewerIds`. This is separate from the authoritative `decision` and final `winner`. |
-| `model_dump(mode="json", exclude_unset=True)` | A JSON-compatible dictionary for your application. |
-
-Invalid configuration raises `pydantic.ValidationError`. Setup/authentication errors raise the exported `ProviderError`; expired, already-used, or wrong-client continuation tokens raise `ContinuationError`. During a run, individual provider failures are normally recorded in `solutions` or `reviews` rather than raised: inspect the result even when `await client.run(...)` returns successfully. `ProviderRefusal` is a `ProviderError` subtype. Unexpected integration/engine errors propagate to the caller.
-
-Each `ConfidentAnswers` instance owns its retry state. Keep that same instance alive until the initial run and any continuation finish. A token from one instance cannot be used by another. The defaults are a 15-minute TTL and capacity for 32 pending runs; customize them with `continuation_ttl_seconds` and `continuation_capacity`. Oldest pending runs are evicted when capacity is reached. Tokens are single-use, and simultaneous attempts cannot consume the same token twice.
-
-Closing the client, restarting the process, expiry, or eviction makes its tokens unusable. There is no persistent retry store or cross-process coordination. For a web host embedding the library, keep clients in an appropriate application/session lifecycle; do not create a new client for every continuation request. No provider credentials or completion callback are stored inside the retry records, though the client retains its configured credentials and callback until closed.
-
-To replace unavailable reviewers from Python, use the same client that produced the result:
-
-```python
-# Inside the same async-with block, after run() or continue_run():
-if result.reviewRecovery is not None:
-    available = await client.validate_provider(
-        "anthropic", key=os.environ["ANTHROPIC_API_KEY"]
-    )
-    result = await client.rerun_reviews(
-        result.reviewRecovery.token,
-        reviewers=[AgentConfig(
-            id="reviewer_1", provider="anthropic", model=available[0].model
-        )],
-    )
-```
-
-The replacement reviewers must have sequential IDs. For leader-driven runs include the original leader ID. The library keeps the original answers and criteria; callers cannot submit edited answers, votes, or governance through this API. Only reviewer provider calls occur. If the new round returns `needs_confirmation`, handle its formatting decision as usual. If it fails again, inspect the new `reviewRecovery` token. Every token is single-use and scoped to its operation; a formatting-continuation token cannot be used to reconfigure reviewers. Missing credentials or invalid reviewer configuration leave an unexpired token available for correction.
-
-To inspect a partial result in Python, use `result.partialDecision.winner.text` when both `partialDecision` and its `winner` are present. `result.answer` intentionally remains `None` until a final winner is selected. HTTP callers receive the same information in `partialDecision`. The existing review-only rerun remains available even when a provisional answer is displayed; it reuses the saved solution outputs and may change the decision.
-
-### Supply your own model-calling function
-
-If your project already calls models, pass an async `completion` callback. The built-in provider HTTP adapters are then bypassed, while review validation and the governance engine remain active. The callback receives `(agent, prompt, instructions, reviewer)` and returns a string:
-
-```python
-from confident_answers import ConfidentAnswers, ProviderError
-
-
-async def my_completion(agent, prompt, instructions, reviewer):
-    # Call your application's model service here. Forward both prompt and
-    # instructions. For reviewers, return the requested JSON as a string:
-    # {"candidateId": "solution_1", "rationale": "Best fit"}
-    # Use candidateId: null for an explicit abstention.
-    try:
-        return await my_model_service.generate(
-            model=agent.model,
-            system=instructions,
-            prompt=prompt,
-        )
-    except MyServiceError:
-        raise ProviderError("Model service unavailable") from None
-
-
-# In an async function, with the RunConfig from the earlier example:
-# async with ConfidentAnswers(completion=my_completion) as client:
-#     result = await client.run(config)
-```
-
-`my_model_service` and `MyServiceError` are placeholders for your integration. Use a sanitized `ProviderError` for expected failures; its message becomes part of the result. The callback is responsible for transport timeouts, credentials, and output limits. Calls may execute concurrently (up to five at once within a run). The current `AgentConfig.provider` field still uses the built-in provider identifiers even when a custom callback handles execution. Setup validation is optional here and, if called, still uses the built-in provider adapter.
-
-### Call the HTTP API from another application
-
-Run the adapter from this checkout, with the repository's Python requirements installed:
-
-```sh
-python -m uvicorn services.orchestrator.server:app --host 127.0.0.1 --port 8000
-```
-
-HTTP clients can call the adapter directly. Bootstrap a session with `GET /api/session` and keep its cookie. Send the cookie, the response's `csrfToken` as `X-CSRF-Token`, and the configured origin on writes. Response details follow the `RunResult` contract described above.
-
-| Method and path | Request | Response |
-| --- | --- | --- |
-| `GET /api/health` | None | Provider metadata and engine availability |
-| `GET /api/session` | Same-origin request | Session cookie and `{ "csrfToken": "..." }` |
-| `DELETE /api/session` | Session cookie and CSRF header | Revokes the session and its pending retries |
-| `POST /api/models` | `{"provider": "openai", "key": "..."}` | `{"models": [...]}` only after successful validation |
-| `POST /api/governance/validate` | `{"governancePolicy": "..."}` with optional `solutionCount` and `reviewerCount` to validate an existing setup | Policy ID, eligible reviewer IDs, minimum participation, required solution count, and minimum reviewer panel size |
-| `POST /api/runs` | `{"config": {...}, "credentials": {"openai": "..."}}` | Run result, possibly awaiting a retry decision |
-| `POST /api/runs/{token}/continue` | `{"retry": true, "credentials": {"openai": "..."}}` | Finalized run result |
-| `POST /api/runs/{token}/reviews` | `{"reviewers": [{"id": "reviewer_1", "provider": "anthropic", "model": "..."}], "credentials": {"anthropic": "..."}}` | New review round using saved answers; use `reviewRecovery.token` from the previous result |
-
-For `retry: false`, omit credentials. For `retry: true`, resend the keys needed by the affected reviewers. The backend does not retain keys between HTTP requests. Validation failures return HTTP 400, invalid request shapes return 422, unavailable continuations return 410, and an unavailable engine returns 503. Agent failures can appear in an HTTP 200 run result, so inspect `status` and the agent outputs.
-
-For example, in a Node.js application (using the same configuration fields as the Python example):
-
-```javascript
-const base = 'http://127.0.0.1:8000';
-const credentials = { openai: process.env.OPENAI_API_KEY };
-const session = await fetch(`${base}/api/session`, { headers: { Origin: base } });
-if (!session.ok) throw new Error('Could not start an API session');
-const cookie = session.headers.get('set-cookie')?.split(';', 1)[0];
-const { csrfToken } = await session.json();
-if (!cookie || !csrfToken) throw new Error('Missing API session cookie or CSRF token');
-
-async function post(path, body) {
-  const response = await fetch(base + path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Origin: base, Cookie: cookie, 'X-CSRF-Token': csrfToken },
-    body: JSON.stringify(body),
-  });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.detail ?? 'API request failed');
-  return data;
-}
-
-const { models } = await post('/api/models', {
-  provider: 'openai', key: credentials.openai,
-});
-const model = models[0].model;
-let result = await post('/api/runs', {
-  credentials,
-  config: {
-    prompt: 'Compare JSON and CSV for a reporting application.',
-    solutions: [1, 2].map(i => ({ id: `solution_${i}`, provider: 'openai', model })),
-    reviewers: [{ id: 'reviewer_1', provider: 'openai', model }],
-    strategy: 'plurality',
-  },
-});
-if (result.status === 'awaiting_review_confirmation') {
-  result = await post(`/api/runs/${encodeURIComponent(result.continuation.token)}/continue`, {
-    retry: false,
-  });
-}
-console.log(result.winner?.text ?? `${result.status}: ${result.reason}`);
-```
-
-The shipped frontend uses Vite's `/api` proxy in development. When hosting the built frontend, serve it and `/api` from the same HTTPS origin. Build with `npm run build`, then set `APP_MODE=hosted` and `APP_ORIGIN` to that HTTPS origin. Run one API worker and replica behind a trusted ingress that preserves the public host and scheme. Browser sessions are anonymous. Apply public traffic limits at the ingress and keep credential-bearing request bodies and headers out of ingress logs.
-
-### Package structure and compatibility
-
-`confident_answers` owns provider calls, input/result types, reviewer parsing, policy compilation, engine integration, and the public client. `services/orchestrator/server.py` supplies HTTP error/status handling; `demo.py` supplies repository-specific demo fixtures. The old core module paths under `services.orchestrator` remain compatibility shims. Both library and HTTP callers use the same core implementation, with no dependency from the library back to the frontend or HTTP adapter.
-
-The public API is the exports in `confident_answers/__init__.py`. Other modules are implementation details. Version 0.1.0 retains the existing workflow constraints and JSON field names (including `schemaVersion`, `leaderId`, and `candidateId`). Pin the package and engine versions in consuming projects and review changes before upgrading.
+[Python API reference](docs/python-api.md) · [HTTP API and hosting reference](docs/http-api.md)
 
 ## Prototype limits
 

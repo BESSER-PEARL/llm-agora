@@ -35,7 +35,7 @@ async def lifespan(app):
             await cleanup
 
 
-app = FastAPI(title="Confident answers", version="1.0", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+app = FastAPI(title="LLM Agora", version="1.0", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.state.security = SecurityState(Settings.from_env())
 app.add_middleware(SecurityMiddleware, state=app.state.security)
 # HTTP client debug output can contain authorization headers. Host logging

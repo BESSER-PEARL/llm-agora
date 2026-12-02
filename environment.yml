@@ -1,4 +1,4 @@
-name: governance-llm-web
+name: llm-agora
 channels:
   - conda-forge
 dependencies:

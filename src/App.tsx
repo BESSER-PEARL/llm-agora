@@ -350,7 +350,7 @@ function App() {
   </article>
 
   return <div className="app">
-    <header className="app-header"><div className="brand"><a className="brand-link" href="https://besser-pearl.org/" aria-label="BESSER website"><img className="brand-logo" src="/besser-logo.png" alt="BESSER" width="128" height="34" /></a><h1>Confident answers</h1></div>
+    <header className="app-header"><div className="brand"><a className="brand-link" href="https://besser-pearl.org/" aria-label="BESSER website"><img className="brand-logo" src="/besser-logo.png" alt="BESSER" width="128" height="34" /></a><h1>LLM Agora</h1></div>
       <div className="header-actions">{page === 'setup' && <button className="plain-button" type="button" disabled={busy} onClick={openConnections}>
         <KeyRound size={17} /> Connections <span className="connection-count">{new Set(models.map((model) => model.provider)).size}</span>
       </button>}<button className="icon-button theme-toggle" type="button" aria-label="Dark mode" aria-pressed={theme === 'dark'}

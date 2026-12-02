@@ -1,4 +1,4 @@
-"""Public Python API for Confident Answers."""
+"""Public Python API for LLM Agora."""
 from .client import ConfidentAnswers
 from .models import AgentConfig, Provider, RunConfig
 from .results import AgentOutput, ModelInfo, PartialDecision, ReviewContinuation, ReviewRecovery, RunResult
