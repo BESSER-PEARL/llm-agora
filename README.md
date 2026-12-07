@@ -10,6 +10,10 @@ When a candidate wins, the app returns its original answer.
 
 Open [LLM Agora online](https://llm-agora.besser-pearl.org/) or follow the [local setup](#run-locally) to run the app on your machine.
 
+Watch a complete run, from connecting a model provider to inspecting the selected answer and reviewer votes:
+
+[llm-agora-walkthrough-v2.webm](https://github.com/user-attachments/assets/1ec7595a-5a3b-454d-9b5d-51c9be7b1547)
+
 1. Open **Connections** and configure one or more providers.
 2. Enter a prompt and, optionally, review criteria.
 3. Choose 2–9 solution agents and 1–9 reviewers, with a model for each.
