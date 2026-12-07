@@ -4,7 +4,7 @@ import re
 
 from pydantic import ValidationError
 
-from confident_answers.models import ReviewChoice
+from llm_agora.models import ReviewChoice
 
 
 class ReviewOutputError(ValueError):

@@ -3,7 +3,7 @@ requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "confident-answers"
+name = "llm-agora"
 version = "0.1.0"
 description = "Independent LLM answers, blinded reviews, and governance-based selection"
 readme = "README.md"
@@ -25,7 +25,7 @@ Source = "https://github.com/BESSER-PEARL/llm-agora"
 Issues = "https://github.com/BESSER-PEARL/llm-agora/issues"
 
 [tool.setuptools.packages.find]
-include = ["confident_answers*"]
+include = ["llm_agora*"]
 
 [tool.setuptools.package-data]
-confident_answers = ["data/*.json", "py.typed"]
+llm_agora = ["data/*.json", "py.typed"]

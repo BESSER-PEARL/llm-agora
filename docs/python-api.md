@@ -2,7 +2,9 @@
 
 ## Install the Python library
 
-The distribution is named `confident-answers`; the import is `confident_answers`. It is built from this repository, not assumed to be published on PyPI. The required engine version is currently supplied as a separate wheel in `packages/`.
+The distribution is named `llm-agora`; the import is `llm_agora`. It is built from this repository, not assumed to be published on PyPI. The required engine version is currently supplied as a separate wheel in `packages/`.
+
+To replace an earlier installation, run `python -m pip uninstall confident-answers` and update your imports to `llm_agora`.
 
 From **your other project's activated Python environment**, install the engine wheel and this library from the root of the checkout.
 
@@ -19,23 +21,23 @@ To distribute a built wheel, run this from the repository root:
 python -m pip wheel . --no-deps --wheel-dir .artifacts/wheels
 ```
 
-Deliver the resulting `confident_answers-0.1.0-py3-none-any.whl` together with `packages/besser_governance_engine-1.1.0.dev1-py3-none-any.whl`. Install both in the consuming environment:
+Deliver the resulting `llm_agora-0.1.0-py3-none-any.whl` together with `packages/besser_governance_engine-1.1.0.dev1-py3-none-any.whl`. Install both in the consuming environment:
 
 ```sh
-python -m pip install /path/to/besser_governance_engine-1.1.0.dev1-py3-none-any.whl /path/to/confident_answers-0.1.0-py3-none-any.whl
+python -m pip install /path/to/besser_governance_engine-1.1.0.dev1-py3-none-any.whl /path/to/llm_agora-0.1.0-py3-none-any.whl
 ```
 
 Pip installs the remaining declared dependencies. An entirely offline installation also needs wheels for those dependencies. The library does not require FastAPI or Uvicorn. The `server` and `test` extras supply dependencies for developing/running this repository's HTTP adapter and tests; the adapter and demo fixtures themselves remain in the checkout.
 
 ## Run from Python
 
-Use the public exports from `confident_answers`; imports under `services.orchestrator` are legacy compatibility paths. This complete example validates an OpenAI key, uses a catalog model, runs two solution agents and a reviewer, and explicitly declines a retry if a reviewer returns invalid JSON:
+Use the public exports from `llm_agora`; imports under `services.orchestrator` are legacy compatibility paths. This complete example validates an OpenAI key, uses a catalog model, runs two solution agents and a reviewer, and explicitly declines a retry if a reviewer returns invalid JSON:
 
 ```python
 import asyncio
 import os
 
-from confident_answers import AgentConfig, ConfidentAnswers, RunConfig
+from llm_agora import AgentConfig, ConfidentAnswers, RunConfig
 
 
 async def main():
@@ -141,7 +143,7 @@ To inspect a partial result in Python, use `result.partialDecision.winner.text` 
 If your project already calls models, pass an async `completion` callback. The built-in provider HTTP adapters are then bypassed, while review validation and the governance engine remain active. The callback receives `(agent, prompt, instructions, reviewer)` and returns a string:
 
 ```python
-from confident_answers import ConfidentAnswers, ProviderError
+from llm_agora import ConfidentAnswers, ProviderError
 
 
 async def my_completion(agent, prompt, instructions, reviewer):
@@ -168,6 +170,6 @@ async def my_completion(agent, prompt, instructions, reviewer):
 
 ## Package structure and compatibility
 
-`confident_answers` owns provider calls, input/result types, reviewer parsing, policy compilation, engine integration, and the public client. `services/orchestrator/server.py` supplies HTTP error/status handling; `demo.py` supplies repository-specific demo fixtures. The old core module paths under `services.orchestrator` remain compatibility shims. Both library and HTTP callers use the same core implementation, with no dependency from the library back to the frontend or HTTP adapter.
+`llm_agora` owns provider calls, input/result types, reviewer parsing, policy compilation, engine integration, and the public client. `services/orchestrator/server.py` supplies HTTP error/status handling; `demo.py` supplies repository-specific demo fixtures. The old core module paths under `services.orchestrator` remain compatibility shims. Both library and HTTP callers use the same core implementation, with no dependency from the library back to the frontend or HTTP adapter.
 
-The public API is the exports in `confident_answers/__init__.py`. Other modules are implementation details. Version 0.1.0 retains the existing workflow constraints and JSON field names (including `schemaVersion`, `leaderId`, and `candidateId`). Pin the package and engine versions in consuming projects and review changes before upgrading.
+The public API is the exports in `llm_agora/__init__.py`. Other modules are implementation details. Version 0.1.0 retains the existing workflow constraints and JSON field names (including `schemaVersion`, `leaderId`, and `candidateId`). Pin the package and engine versions in consuming projects and review changes before upgrading.

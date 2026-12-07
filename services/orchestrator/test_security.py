@@ -10,7 +10,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from confident_answers import store
+from llm_agora import store
 from services.orchestrator import providers, security, server
 from services.orchestrator.demo import SCENARIOS
 from services.orchestrator.security import Settings

@@ -5,7 +5,7 @@ import json
 import httpx
 import pytest
 
-from confident_answers import ConfidentAnswers, ContinuationError, ProviderError, RunConfig, RunResult
+from llm_agora import ConfidentAnswers, ContinuationError, ProviderError, RunConfig, RunResult
 
 
 def config():
@@ -107,7 +107,7 @@ def test_decline_and_client_capacity():
 
 
 def test_expired_retry_cannot_be_used(monkeypatch):
-    from confident_answers import store
+    from llm_agora import store
     now = [100.0]
     monkeypatch.setattr(store, "monotonic", lambda: now[0])
     async def invalid(agent, prompt, instructions, reviewer):
@@ -151,7 +151,7 @@ def test_validation_failure_preserves_previous_key_and_real_run_uses_it(monkeypa
 
 
 def test_builtin_provider_retry_uses_client_store_and_preserves_answers(monkeypatch):
-    from confident_answers import providers
+    from llm_agora import providers
     calls = []
     async def complete(http, provider, model, key, prompt, instructions, *, reviewer=False):
         assert key == "artificial-private"

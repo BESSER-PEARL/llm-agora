@@ -13,7 +13,7 @@ import httpx
 import pytest
 from services.orchestrator.testing import SessionClient as TestClient
 
-from confident_answers import engine_bridge, run, store
+from llm_agora import engine_bridge, run, store
 from services.orchestrator import providers
 from services.orchestrator.models import RunConfig
 from services.orchestrator.policy_compiler import compile_config

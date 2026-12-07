@@ -8,7 +8,7 @@ When a candidate wins, the app returns its original answer.
 
 Try [LLM Agora online](https://llm-agora.besser-pearl.org/).
 
-The app uses a [React/TypeScript frontend](src/), a [Python/FastAPI HTTP adapter](services/orchestrator/), and the reusable [confident_answers Python package](confident_answers/). The Python package runs independently of the website.
+The app uses a [React/TypeScript frontend](src/), a [Python/FastAPI HTTP adapter](services/orchestrator/), and the reusable [llm-agora Python package](llm_agora/). The Python package runs independently of the website.
 
 ## Run locally
 
@@ -116,7 +116,7 @@ There are two integration options:
 
 | Integration | Use when | Requirements |
 | --- | --- | --- |
-| Import `confident_answers` | Your application runs Python and should own execution and retry state | Python 3.12+, the package and its engine dependencies; no browser, Node.js, or HTTP server |
+| Import `llm_agora` | Your application runs Python and should own execution and retry state | Python 3.12+, the package and its engine dependencies; no browser, Node.js, or HTTP server |
 | Call the HTTP API | Your application uses another language or runs in a separate process | A running backend; any HTTP client |
 
 Both paths use the same provider adapters, reviewer validation, policy compiler, and governance engine. The API chooses among the original successful answers; it does not synthesize a new answer from them.

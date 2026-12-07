@@ -13,9 +13,9 @@ PROVIDERS = {
     "litellm": {"name": "LiteLLM", "url": os.getenv("LITELLM_BASE_URL", "http://127.0.0.1:4000").rstrip("/"), "keyRequired": False},
 }
 
-OPENAI_CATALOG = json.loads(files("confident_answers").joinpath("data/openai-models.json").read_text(encoding="utf-8"))
+OPENAI_CATALOG = json.loads(files("llm_agora").joinpath("data/openai-models.json").read_text(encoding="utf-8"))
 OPENAI_MODEL_PROFILES = {model["id"]: OPENAI_CATALOG["profiles"][model["profile"]] for model in OPENAI_CATALOG["models"]}
-ANTHROPIC_CATALOG = json.loads(files("confident_answers").joinpath("data/anthropic-models.json").read_text(encoding="utf-8"))
+ANTHROPIC_CATALOG = json.loads(files("llm_agora").joinpath("data/anthropic-models.json").read_text(encoding="utf-8"))
 ANTHROPIC_MODEL_PROFILES = {model["id"]: ANTHROPIC_CATALOG["profiles"][model["profile"]] for model in ANTHROPIC_CATALOG["models"]}
 REVIEW_SCHEMA = {"type": "object", "properties": {
     "candidateId": {"type": ["string", "null"]}, "rationale": {"type": "string"}},

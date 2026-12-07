@@ -19,7 +19,7 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from confident_answers.store import ContinuationStore
+from llm_agora.store import ContinuationStore
 
 
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; "

@@ -1,6 +1,6 @@
 """Server-owned candidate-choice policies, compiled from validated form values."""
 from decimal import Decimal
-from confident_answers.models import RunConfig
+from llm_agora.models import RunConfig
 
 def compile_config(config: RunConfig, candidate_ids: list[str] | None = None, *, partial: bool = False) -> str:
     choices = candidate_ids if candidate_ids is not None else [agent.id for agent in config.solutions]

@@ -9,14 +9,14 @@ from contextlib import asynccontextmanager, suppress
 import logging
 from pydantic import ValidationError
 
-from confident_answers.engine_bridge import GovernancePolicyError, engine_status, open_imported_ballot
-from confident_answers.models import (
+from llm_agora.engine_bridge import GovernancePolicyError, engine_status, open_imported_ballot
+from llm_agora.models import (
     MAX_WEB_AGENTS, ConnectionRequest, ContinueDemoRunRequest, ContinueRunRequest, DemoRunRequest,
     GovernanceValidationRequest, RerunReviewsRequest, RunRequest,
 )
-from confident_answers.providers import PROVIDERS, ProviderError, list_models
-from confident_answers.run import ContinuationError, continue_run, execute_run, rerun_reviews
-from confident_answers.store import ContinuationCapacityError
+from llm_agora.providers import PROVIDERS, ProviderError, list_models
+from llm_agora.run import ContinuationError, continue_run, execute_run, rerun_reviews
+from llm_agora.store import ContinuationCapacityError
 from services.orchestrator.demo import DemoError, continue_demo_run, execute_demo_run
 from services.orchestrator.security import Rejected, SecurityMiddleware, SecurityState, Settings
 

@@ -13,7 +13,7 @@ Use the [local setup instructions](README.md#run-locally) to install the Python 
 | Area | Location |
 | --- | --- |
 | React and TypeScript interface | [src](src/) |
-| Python client and run logic | [confident_answers](confident_answers/) |
+| Python client and run logic | [llm_agora](llm_agora/) |
 | FastAPI adapter and backend tests | [services/orchestrator](services/orchestrator/) |
 | Public Python API tests | [tests](tests/) |
 | Offline scenarios and expected outcomes | [fixtures/demo](fixtures/demo/) |

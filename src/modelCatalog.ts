@@ -1,5 +1,5 @@
-import openai from '../confident_answers/data/openai-models.json'
-import anthropic from '../confident_answers/data/anthropic-models.json'
+import openai from '../llm_agora/data/openai-models.json'
+import anthropic from '../llm_agora/data/anthropic-models.json'
 import type { Model, Provider } from './run'
 
 export function hasModelCatalog(provider: Provider): boolean {

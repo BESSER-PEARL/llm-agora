@@ -6,7 +6,7 @@ from dataclasses import replace
 from threading import Event
 
 import pytest
-from confident_answers import providers, store
+from llm_agora import providers, store
 from services.orchestrator.server import app
 from services.orchestrator.testing import SessionClient
 

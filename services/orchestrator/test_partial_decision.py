@@ -1,5 +1,5 @@
 import pytest
-from confident_answers import providers
+from llm_agora import providers
 from services.orchestrator.server import app
 from services.orchestrator.test_run import payload, fake_run, choice
 from services.orchestrator.testing import SessionClient

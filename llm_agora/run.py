@@ -14,10 +14,10 @@ from uuid import uuid4
 
 import httpx
 from . import providers
-from confident_answers.engine_bridge import open_ballot, open_imported_ballot
-from confident_answers.models import AgentConfig, ContinueRunRequest, DEFAULT_CRITERIA, ReviewChoice, RunConfig, RunRequest, RerunReviewsRequest
-from confident_answers.policy_compiler import compile_config
-from confident_answers.reviewer import ReviewOutputError, parse_review
+from llm_agora.engine_bridge import open_ballot, open_imported_ballot
+from llm_agora.models import AgentConfig, ContinueRunRequest, DEFAULT_CRITERIA, ReviewChoice, RunConfig, RunRequest, RerunReviewsRequest
+from llm_agora.policy_compiler import compile_config
+from llm_agora.reviewer import ReviewOutputError, parse_review
 
 Completion = Callable[[AgentConfig, str, str, bool], Awaitable[str]]
 MAX_CONTINUATIONS = 32
