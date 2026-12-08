@@ -35,7 +35,7 @@ h1, h2, p { margin-top: 0; }
 :root[data-theme='dark'] .brand-logo { filter: brightness(0) invert(1); }
 h1 { font-size: 20px; line-height: 1.4; font-weight: 600; margin: 0; padding-left: 23px; border-left: 1px solid var(--border); }
 h2 { font-size: 15px; font-weight: 600; line-height: 1.5; margin: 0; }
-.header-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
 main { padding-top: 28px; }
 label { font-size: 13px; font-weight: 500; }
 .prompt-label { display: block; font-size: 15px; margin-bottom: 10px; }
@@ -124,6 +124,25 @@ th:last-child, td:last-child { text-align: right; }
 th { color: var(--muted); font-weight: 500; }
 .connection-dialog { padding: 22px; width: min(440px,calc(100% - 32px)); max-height: calc(100% - 48px); overflow: auto; border: 1px solid var(--border); border-radius: 8px; color: var(--text); background: var(--surface); box-shadow: 0 12px 36px var(--shadow); }
 .connection-dialog::backdrop { background: var(--backdrop); }
+.setup-guide {
+  position: fixed; inset: 0; z-index: 1; pointer-events: none; overflow: clip;
+}
+.setup-guide-spotlight {
+  position: absolute; border-radius: 8px;
+  box-shadow: 0 0 0 2px var(--ring), 0 0 0 200vmax rgb(10 18 24 / 65%);
+}
+.setup-guide-card {
+  position: absolute; pointer-events: auto; width: min(360px, calc(100% - 24px)); max-height: calc(100% - 24px);
+  overflow: auto; padding: 16px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface); box-shadow: 0 12px 36px var(--shadow);
+}
+.setup-guide-card h2 { font-size: 17px; }
+.setup-guide-card h2:focus { outline: none; }
+.setup-guide-card p { margin: 6px 0 12px; line-height: 1.5; }
+.setup-guide-card .setup-guide-progress { margin: 0 0 6px; color: var(--muted); font-size: 12px; }
+.setup-guide-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.setup-guide-actions .primary-button { margin-left: auto; }
+.connection-guide { padding: 10px 12px; border-inline-start: 3px solid var(--ring); background: var(--hover); line-height: 1.5; }
 .dialog-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
 .reviewer-retry-dialog p { font-size: 14px; line-height: 1.7; }
 .reviewer-retry-dialog .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
@@ -170,7 +189,7 @@ th { color: var(--muted); font-weight: 500; }
 .rule-field select { max-width: 100%; }
 .rule-field input { width: 90px; }
 .policy-help { color: var(--muted); font-size: 12px; line-height: 1.5; margin: 12px 0 0; }
-.policy-import { margin-top: 12px; overflow-wrap: anywhere; }
+.policy-import { flex: 0 0 100%; min-width: 0; overflow-wrap: anywhere; }
 .policy-import p { margin: 0; }
 @media (max-width: 680px) { .governance-fields { flex: 1 1 100%; } }
 @media (max-width: 400px) { .rule-field { align-items: flex-start; gap: 6px; } }

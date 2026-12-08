@@ -4,6 +4,7 @@ import { buildConfig, buildReviewers, resizeAgents, type Agent, type AgentConfig
 import WinnerPage from './WinnerPage'
 import ReviewerRetryDialog from './ReviewerRetryDialog'
 import RunActions from './RunActions'
+import SetupGuide, { hasSeenSetupGuide, isSetupGuideRunStep, markSetupGuideSeen } from './SetupGuide'
 import ReviewerList from './ReviewerList'
 import DecisionDetails from './DecisionDetails'
 import PartialDecision from './PartialDecision'
@@ -25,6 +26,8 @@ type PolicyFile = { name: string; source: string; policy: ValidatedGovernance }
 
 function App() {
   const [offline] = useState(() => offlineEnabled(window.location.search))
+  const [guideStep, setGuideStep] = useState<number | null>(() => offline || hasSeenSetupGuide() ? null : 0)
+  const [guideInConnections, setGuideInConnections] = useState(false)
   const [scenario, setScenario] = useState(defaultOfflineScenario)
   const scenarioRef = useRef(scenario)
   const [api] = useState(() => createApiClient(offline, () => scenarioRef.current))
@@ -217,6 +220,16 @@ function App() {
     dialog.current?.showModal()
   }
 
+  function finishGuide() {
+    markSetupGuideSeen()
+    setGuideStep(null)
+  }
+
+  function openSetupConnections() {
+    if (guideStep === 0) setGuideInConnections(true)
+    openConnections()
+  }
+
   async function connect(event: FormEvent) {
     event.preventDefault()
     if (connecting) return
@@ -268,8 +281,18 @@ function App() {
   async function run(event: FormEvent) {
     event.preventDefault()
     if (busy || (strategy === 'imported' && !importedPolicyReady)) return
+    if (guideStep !== null) {
+      if (!isSetupGuideRunStep(guideStep)) return
+      finishGuide()
+    }
     setError('')
-    if (!prompt.trim()) { setError('Enter a prompt.'); promptField.current?.focus(); return }
+    if (!prompt.trim()) {
+      setError('Enter a prompt.')
+      // When Run ends the tour, wait for the prompt to become interactive again.
+      if (guideStep !== null) requestAnimationFrame(() => promptField.current?.focus())
+      else promptField.current?.focus()
+      return
+    }
     let config
     try { config = buildConfig(prompt, criteria, solutions, reviewers, models, { strategy,
       ratio: threshold.trim() ? Number(threshold) / 100 : NaN, leaderId, governancePolicy: policyFile?.source }) }
@@ -349,9 +372,15 @@ function App() {
     <p className={output.text ? 'answer-text' : 'error-text'}>{output.text ?? output.error}</p>
   </article>
 
-  return <div className="app">
+  return <div className="app" onKeyDown={event => {
+    if (event.key === 'Escape' && guideStep !== null && !guideInConnections) {
+      event.preventDefault()
+      finishGuide()
+    }
+  }}>
     <header className="app-header"><div className="brand"><a className="brand-link" href="https://besser-pearl.org/" aria-label="BESSER website"><img className="brand-logo" src="/besser-logo.png" alt="BESSER" width="128" height="34" /></a><h1>LLM Agora</h1></div>
-      <div className="header-actions">{page === 'setup' && <button className="plain-button" type="button" disabled={busy} onClick={openConnections}>
+      <div className="header-actions">{page === 'setup' && !offline && <button className="plain-button" type="button" disabled={busy}
+        onClick={() => setGuideStep(0)}>How to use</button>}{page === 'setup' && <button className="plain-button" type="button" disabled={busy} onClick={openConnections}>
         <KeyRound size={17} /> Connections <span className="connection-count">{new Set(models.map((model) => model.provider)).size}</span>
       </button>}<button className="icon-button theme-toggle" type="button" aria-label="Dark mode" aria-pressed={theme === 'dark'}
         title={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`} onClick={toggleTheme}>
@@ -383,26 +412,28 @@ function App() {
         <div><h2>{connectedProviders.length ? 'Provider connections' : 'Connect your models'}</h2>
           <p>{connectedProviders.length ? connectedProviders.map(item => item.name).join(' · ') : 'Enter your API keys to configure solution and reviewer models.'}</p>
           <p>Keys stay in memory for this page and are cleared on refresh. You can connect several providers.</p></div>
-        <button className={connectedProviders.length ? 'plain-button' : 'primary-button'} type="button" disabled={busy} onClick={openConnections}>
+        <button data-guide="provider" className={connectedProviders.length ? 'plain-button' : 'primary-button'} type="button" disabled={busy} onClick={openSetupConnections}>
           <KeyRound size={17} /> {connectedProviders.length === providers.length ? 'Manage connections' : connectedProviders.length ? 'Add another provider' : 'Connect a provider'}
         </button>
       </section>}
       <form onSubmit={run} noValidate>
-        <label className="prompt-label" htmlFor="prompt">Your prompt</label>
-        <textarea ref={promptField} id="prompt" className="prompt-input" rows={4} maxLength={20000} value={prompt}
-          disabled={busy} onChange={(event) => { setPrompt(event.target.value); changed() }} placeholder="What would you like to ask?" />
-        <details className="criteria"><summary>Review criteria <span>Optional</span></summary>
+        <div data-guide="prompt">
+          <label className="prompt-label" htmlFor="prompt">Your prompt</label>
+          <textarea ref={promptField} id="prompt" className="prompt-input" rows={4} maxLength={20000} value={prompt}
+            disabled={busy} onChange={(event) => { setPrompt(event.target.value); changed() }} placeholder="What would you like to ask?" />
+        </div>
+        <details data-guide="criteria" className="criteria"><summary>Review criteria <span>Optional</span></summary>
           <label className="sr-only" htmlFor="criteria">Review criteria</label>
           <textarea id="criteria" rows={3} maxLength={4000} disabled={busy} value={criteria}
             onChange={(event) => { setCriteria(event.target.value); changed() }} placeholder={defaultCriteria} />
         </details>
-        <fieldset disabled={busy} className="agent-groups">
+        <fieldset data-guide="models" disabled={busy} className="agent-groups">
           <AgentGroup kind="solution" title="Solutions" agents={solutions} models={models} providers={providers}
             onCount={(count) => { changed(); setSolutions((current) => resizeAgents(current, count, 'solution', models)) }} onModel={changeModel} />
           <AgentGroup kind="reviewer" title="Reviewers" agents={reviewers} models={models} providers={providers}
             onCount={(count) => { changed(!!result?.reviewRecovery); setReviewers((current) => resizeAgents(current, count, 'reviewer', models)); if (Number(leaderId.split('_')[1]) > count && !result?.reviewRecovery) setLeaderId('reviewer_1') }} onModel={changeModel} />
         </fieldset>
-        <div className="run-bar"><div className="governance-fields">
+        <div className="run-bar"><div data-guide="governance" className="governance-fields">
           <div className="rule-field"><label htmlFor="governance">Governance</label>
             <div className="governance-choices">
               <select id="governance" disabled={busy} value={strategy === 'imported' ? '' : strategy}
@@ -436,16 +467,16 @@ function App() {
               {reviewers.map((agent, index) => <option key={agent.id} value={agent.id}>Reviewer {index + 1}</option>)}
             </select>
           </div>}
+          {strategy === 'imported' && <div className="policy-import">
+            {policyImportError ? <p className="error-text" role="alert">{policyImportError}</p>
+              : !policyFile ? <p className="policy-help" role="status">Validating governance file…</p>
+              : policySetupError ? <p className="error-text" role="alert">{policySetupError}</p>
+              : <p className="policy-help" role="status">Using {policyFile.name}. Policy {policyFile.policy.policyId} has {policyFile.policy.reviewerIds.length} eligible reviewers and requires at least {policyFile.policy.minimumParticipants} valid choices.</p>}
+          </div>}
         </div><RunActions busy={busy} running={running} pending={!!pending} reviewOnlyRunning={reviewOnlyRunning}
           runDisabled={strategy === 'imported' && !importedPolicyReady}
           canReviewOnly={!offline && !!result?.reviewRecovery && (strategy !== 'imported' || importedPolicyReady)}
           onReviewOnly={runReviewsFromSetup} /></div>
-        {strategy === 'imported' && <div className="policy-import">
-          {policyImportError ? <p className="error-text" role="alert">{policyImportError}</p>
-            : !policyFile ? <p className="policy-help" role="status">Validating governance file…</p>
-            : policySetupError ? <p className="error-text" role="alert">{policySetupError}</p>
-            : <p className="policy-help" role="status">Using {policyFile.name}. Policy {policyFile.policy.policyId} has {policyFile.policy.reviewerIds.length} eligible reviewers and requires at least {policyFile.policy.minimumParticipants} valid choices.</p>}
-        </div>}
         {!offline && result?.reviewRecovery && <p className="policy-help">Run starts new answers and reviews. Run reviews only uses the saved answers and the reviewer selections above. You can change reviewers or connections without losing the saved answers; the original prompt, criteria, and governance rule stay fixed.</p>}
         {!offline && result?.status === 'incomplete' && !result.reviewRecovery && <p className="policy-help">This result has no saved-answer recovery token. Restart the backend and start a new run to enable partial decisions and review-only reruns.</p>}
         <p id="policy-help" className="policy-help">{strategy === 'plurality'
@@ -495,11 +526,18 @@ function App() {
       </>}
     </main>
     <dialog ref={dialog} className="connection-dialog" aria-labelledby="connections-title" aria-describedby="connections-help"
+      onClose={() => {
+        if (guideInConnections) {
+          setGuideInConnections(false)
+          setGuideStep(1)
+        }
+      }}
       onCancel={(event) => { if (connecting) event.preventDefault(); else setKey('') }}>
       <div className="dialog-header"><h2 id="connections-title">Connections</h2><button type="button" className="icon-button" title="Close connections" aria-label="Close connections" disabled={connecting} onClick={() => { setKey(''); dialog.current?.close() }}><X size={19} /></button></div>
       <p id="connections-help" className="connection-help">{offline
         ? <>API-key entry is hidden in offline demo mode. <a href={window.location.pathname}>Exit demo to connect providers</a>.</>
         : 'Configure providers one at a time, then assign their models to any solution or reviewer agent. Keys stay in memory for this page and are cleared on refresh.'}</p>
+      {guideInConnections && <p className="connection-guide">Choose your provider, enter its API key if required, and click Connect provider. Choose Done to continue the tour.</p>}
       {!offline && <p className="policy-help" id="key-privacy">During connection setup and runs, this website sends the required keys to its server, then to the matching providers. Only enter keys if you trust the site operator. Disconnect or refresh to clear them from this page.</p>}
       {connectedProviders.map((item) =>
         <div className="connected-row" key={item.id}><span><Check size={15} /> {item.name} · {models.filter(model => model.provider === item.id).length} {!offline && hasModelCatalog(item.id) ? 'catalog models' : 'models'}</span>
@@ -522,6 +560,8 @@ function App() {
         }}>End session</button>
         <button type="button" className="plain-button" disabled={connecting} onClick={() => { setKey(''); dialog.current?.close() }}>Done</button></div>
     </dialog>
+    {guideStep !== null && !guideInConnections && page === 'setup' && <SetupGuide index={guideStep}
+      onChange={setGuideStep} onFinish={finishGuide} onConnections={openSetupConnections} />}
     {pending?.continuation && <ReviewerRetryDialog count={pending.continuation.reviewerIds.length} onDecision={decideRetry} />}
   </div>
 }
