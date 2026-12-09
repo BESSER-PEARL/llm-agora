@@ -57,6 +57,7 @@ function App() {
   const [threshold, setThreshold] = useState('50')
   const [leaderId, setLeaderId] = useState('reviewer_1')
   const [reportedProviders, setReportedProviders] = useState<Connection[] | null>(null)
+  const [providerCheckFailed, setProviderCheckFailed] = useState(false)
   const providers = reportedProviders ?? (offline ? offlineProviders : providersBeforeHealthCheck)
   const availableProviders = useRef(providers)
   const [credentials, setCredentials] = useState<Partial<Record<Provider, string>>>({})
@@ -88,6 +89,7 @@ function App() {
       setReportedProviders(providers)
     }).catch(failure => {
       if (offline) setError(`Engine demo unavailable: ${failure instanceof Error ? failure.message : 'Start the local Python API.'}`)
+      else setProviderCheckFailed(true)
     })
   }, [api, offline])
 
@@ -365,10 +367,10 @@ function App() {
   }
 
   const connection = providers.find((item) => item.id === provider)
-  const unavailableLocalProviders = offline || reportedProviders === null
+  const localSetupOptions = offline
     ? []
     : localProviderSetup.filter(local => !providers.some(item => item.id === local.id))
-  const setupNote = unavailableLocalProviders.find(item => item.id === provider)
+  const setupNote = localSetupOptions.find(item => item.id === provider)
   const catalogConnection = !offline && hasModelCatalog(provider)
   const connectedProviders = providers.filter(item => models.some(model => model.provider === item.id))
   const names = outputName
@@ -558,11 +560,15 @@ function App() {
         aria-describedby={setupNote ? 'local-provider-setup' : undefined}
         onChange={(event) => { setProvider(event.target.value as Provider); setKey(''); setConnectionError('') }}>
         {providers.map((item) => <option key={item.id} value={item.id}>{item.name}{connectedProviders.some(connected => connected.id === item.id) ? ' · Connected' : ''}</option>)}
-        {unavailableLocalProviders.map(item => <option key={item.id} value={item.id}>{item.name} · Local setup</option>)}
+        {localSetupOptions.map(item => <option key={item.id} value={item.id}>{item.name}{reportedProviders !== null ? ' · Local setup' : ''}</option>)}
       </select>
         {setupNote ? <p id="local-provider-setup" className="connection-help">
-          {setupNote.name} is unavailable on this hosted instance. {setupNote.instructions}{' '}
-          <a href={localProviderSetupUrl} target="_blank" rel="noopener noreferrer">View setup instructions</a>
+          {reportedProviders !== null ? <>
+            {setupNote.name} is unavailable on this hosted instance. {setupNote.instructions}{' '}
+            <a href={localProviderSetupUrl} target="_blank" rel="noopener noreferrer">View setup instructions</a>
+          </> : providerCheckFailed
+            ? `Could not check whether ${setupNote.name} is available. Refresh the page to try again.`
+            : `Checking whether ${setupNote.name} is available…`}
         </p> : offline ? <p className="policy-help">Demo connection: loads local model fixtures. No API key required.</p> : <>
           <label htmlFor="provider-key">API key {connection?.keyRequired ? '' : '(optional)'}</label>
           {connection?.keyRequired && <p className="policy-help">Your API key is validated before this connection is added. This check does not generate a response. Individual model access and credits are checked when you run.</p>}
