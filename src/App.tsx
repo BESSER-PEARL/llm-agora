@@ -16,6 +16,12 @@ const defaultCriteria = 'Choose the answer that best addresses the question. Ass
 const presetAgents = (agents: OfflineScenario['config']['solutions']): Agent[] => agents.map(({ id, provider, model }) => ({ id, modelId: `${provider}:${model}` }))
 const presetModels = () => structuredClone(offlineModels.filter(model => model.provider === 'openai'))
 const maxPolicyBytes = 32_768
+const localProviderSetup = [
+  { id: 'ollama', name: 'Ollama', instructions: 'To use Ollama on your machine, run the web app locally.' },
+  { id: 'litellm', name: 'LiteLLM', instructions: 'To use your own LiteLLM gateway, run the web app locally and configure it to connect to your gateway.' },
+]
+const providersBeforeHealthCheck = initialProviders.filter(item => !localProviderSetup.some(local => local.id === item.id))
+const localProviderSetupUrl = 'https://github.com/BESSER-PEARL/llm-agora/blob/main/README.md#connect-ollama-or-litellm'
 
 function groupModels(models: Model[], providers: Connection[]) {
   return providers.map(provider => ({ provider, models: models.filter(model => model.provider === provider.id) }))
@@ -50,7 +56,8 @@ function App() {
   const importedPolicyReady = policyFile !== null && !policySetupError
   const [threshold, setThreshold] = useState('50')
   const [leaderId, setLeaderId] = useState('reviewer_1')
-  const [providers, setProviders] = useState(offline ? offlineProviders : initialProviders)
+  const [reportedProviders, setReportedProviders] = useState<Connection[] | null>(null)
+  const providers = reportedProviders ?? (offline ? offlineProviders : providersBeforeHealthCheck)
   const availableProviders = useRef(providers)
   const [credentials, setCredentials] = useState<Partial<Record<Provider, string>>>({})
   const [provider, setProvider] = useState<Provider>('openai')
@@ -78,7 +85,7 @@ function App() {
   useEffect(() => {
     api.health().then(({ providers }) => {
       availableProviders.current = providers
-      setProviders(providers)
+      setReportedProviders(providers)
     }).catch(failure => {
       if (offline) setError(`Engine demo unavailable: ${failure instanceof Error ? failure.message : 'Start the local Python API.'}`)
     })
@@ -232,9 +239,9 @@ function App() {
 
   async function connect(event: FormEvent) {
     event.preventDefault()
-    if (connecting) return
+    if (connecting || !connection) return
     setConnectionStatus('')
-    if (!offline && connection?.keyRequired && !key.trim()) {
+    if (!offline && connection.keyRequired && !key.trim()) {
       setConnectionError(`Enter an API key for ${connection.name}.`)
       keyField.current?.focus()
       return
@@ -358,6 +365,10 @@ function App() {
   }
 
   const connection = providers.find((item) => item.id === provider)
+  const unavailableLocalProviders = offline || reportedProviders === null
+    ? []
+    : localProviderSetup.filter(local => !providers.some(item => item.id === local.id))
+  const setupNote = unavailableLocalProviders.find(item => item.id === provider)
   const catalogConnection = !offline && hasModelCatalog(provider)
   const connectedProviders = providers.filter(item => models.some(model => model.provider === item.id))
   const names = outputName
@@ -543,16 +554,23 @@ function App() {
         <div className="connected-row" key={item.id}><span><Check size={15} /> {item.name} · {models.filter(model => model.provider === item.id).length} {!offline && hasModelCatalog(item.id) ? 'catalog models' : 'models'}</span>
           <button type="button" className="icon-button" title={`Disconnect ${item.name}`} aria-label={`Disconnect ${item.name}`} disabled={connecting} onClick={() => disconnect(item.id)}><X size={16} /></button></div>)}
       <p className="connection-status" role="status" aria-atomic="true">{connectionStatus}</p>
-      <form onSubmit={connect}><label htmlFor="provider">Provider</label><select id="provider" disabled={connecting} value={provider} onChange={(event) => { setProvider(event.target.value as Provider); setKey(''); setConnectionError('') }}>
-        {providers.map((item) => <option key={item.id} value={item.id}>{item.name}{connectedProviders.some(connected => connected.id === item.id) ? ' · Connected' : ''}</option>)}</select>
-        {offline ? <p className="policy-help">Demo connection: loads local model fixtures. No API key required.</p> : <>
+      <form onSubmit={connect}><label htmlFor="provider">Provider</label><select id="provider" disabled={connecting} value={provider}
+        aria-describedby={setupNote ? 'local-provider-setup' : undefined}
+        onChange={(event) => { setProvider(event.target.value as Provider); setKey(''); setConnectionError('') }}>
+        {providers.map((item) => <option key={item.id} value={item.id}>{item.name}{connectedProviders.some(connected => connected.id === item.id) ? ' · Connected' : ''}</option>)}
+        {unavailableLocalProviders.map(item => <option key={item.id} value={item.id}>{item.name} · Local setup</option>)}
+      </select>
+        {setupNote ? <p id="local-provider-setup" className="connection-help">
+          {setupNote.name} is unavailable on this hosted instance. {setupNote.instructions}{' '}
+          <a href={localProviderSetupUrl} target="_blank" rel="noopener noreferrer">View setup instructions</a>
+        </p> : offline ? <p className="policy-help">Demo connection: loads local model fixtures. No API key required.</p> : <>
           <label htmlFor="provider-key">API key {connection?.keyRequired ? '' : '(optional)'}</label>
           {connection?.keyRequired && <p className="policy-help">Your API key is validated before this connection is added. This check does not generate a response. Individual model access and credits are checked when you run.</p>}
           <input ref={keyField} id="provider-key" type="password" autoComplete="off" spellCheck={false} aria-invalid={!!connectionError} aria-describedby={['key-privacy', connectionError ? 'connection-error' : ''].filter(Boolean).join(' ')} disabled={connecting} value={key} onChange={(event) => setKey(event.target.value)} />
           {connectedProviders.some(item => item.id === provider) && <p className="policy-help">Enter a key to update this connection. The current connection stays active if the update fails.</p>}
         </>}
         {connectionError && <p id="connection-error" className="error-text" role="alert">{connectionError}</p>}
-        <button type="submit" className="primary-button" disabled={connecting}>{connecting && <LoaderCircle className="spin" size={16} />}{connecting ? 'Connecting' : offline ? 'Load models' : connectedProviders.some(item => item.id === provider) ? 'Update connection' : 'Connect provider'}</button>
+        {!setupNote && <button type="submit" className="primary-button" disabled={connecting}>{connecting && <LoaderCircle className="spin" size={16} />}{connecting ? 'Connecting' : offline ? 'Load models' : connectedProviders.some(item => item.id === provider) ? 'Update connection' : 'Connect provider'}</button>}
       </form>
       <div className="connection-actions">
         <button type="button" className="plain-button" disabled={connecting || busy} onClick={async () => {
