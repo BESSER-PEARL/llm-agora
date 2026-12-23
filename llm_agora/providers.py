@@ -3,6 +3,7 @@ import os
 import re
 import json
 from importlib.resources import files
+from uuid import uuid4
 import httpx
 
 PROVIDERS = {
@@ -123,9 +124,13 @@ def _http_error(provider: str, response: httpx.Response) -> str:
 
 
 async def _request(client: httpx.AsyncClient, provider: str, path: str, key: str, payload=None, *, base_url=None):
+    headers = _headers(provider, key)
+    if provider == "commandcode" and payload is not None:
+        # Required per conversation from 2026-12-23; every completion here is a conversation of its own.
+        headers["CommandCode-Session-Id"] = str(uuid4())
     try:
         response = await client.request("GET" if payload is None else "POST",
-            (base_url or PROVIDERS[provider]["url"]) + path, headers=_headers(provider, key), json=payload)
+            (base_url or PROVIDERS[provider]["url"]) + path, headers=headers, json=payload)
         response.raise_for_status()
         data = response.json()
         if not isinstance(data, dict):
