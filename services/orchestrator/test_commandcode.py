@@ -119,6 +119,7 @@ def test_completion_routes_by_advertised_endpoint(model, route, reviewer):
         if request.method == "GET":
             return httpx.Response(200, json=CATALOG)
         assert request.url.path == "/provider/v1" + route
+        assert request.headers.get("commandcode-session-id")
         payload = json.loads(request.content)
         assert payload["model"] == model
         assert payload["max_tokens"] == (1000 if reviewer else 2400)
